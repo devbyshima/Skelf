@@ -243,7 +243,8 @@ production. `## [Unreleased]` is what's on the branch but not yet tagged. See
 - Restructured from a single source file into focused files under `Sources/Skelf/`, added a
   SwiftPM `Package.swift` (opens in Xcode / `swift build`), CI, SwiftLint, and contributor docs.
 
-[Unreleased]: https://github.com/devbyshima/Skelf/compare/v1.5.3...HEAD
+[Unreleased]: https://github.com/devbyshima/Skelf/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/devbyshima/Skelf/releases/tag/v2.0.0
 [1.5.3]: https://github.com/devbyshima/Skelf/releases/tag/v1.5.3
 [1.5.2]: https://github.com/devbyshima/Skelf/releases/tag/v1.5.2
 [1.5.1]: https://github.com/devbyshima/Skelf/releases/tag/v1.5.1
