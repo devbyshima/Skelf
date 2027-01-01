@@ -14,6 +14,8 @@ production. `## [Unreleased]` is what's on the branch but not yet tagged. See
 
 ## [Unreleased]
 
+## [2.0.0] - 2027-01-01
+
 ### Added
 
 - **Beta release channel.** Settings ▸ Updates has an **Include Beta Releases** switch: with it on,
