@@ -443,8 +443,8 @@ final class SkillGridItem: CardGridItem {
             nameLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14)
         ])
         nameLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
-        root.addTrackingArea(NSTrackingArea(rect: .zero,                  // .mouseMoved → the hover tip follows the pointer
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil))
+        root.addTrackingArea(NSTrackingArea(rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil))
         view = root
     }
 
@@ -533,12 +533,11 @@ final class SkillGridItem: CardGridItem {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { ring.removeFromSuperlayer() }
     }
 
-    func pressPop() { SkillHoverTip.shared.cancel(); springPop(view.layer, from: 0.97) }
+    func pressPop() { springPop(view.layer, from: 0.97) }
 
     override func mouseEntered(with event: NSEvent) {
         hovering = true; applyHover()
         if let s = skill {
-            SkillHoverTip.shared.schedule(for: s, at: NSEvent.mouseLocation, on: view.window?.screen)
             // Warm the on-device model while browsing, and pre-generate this skill's explanation if
             // the pointer dwells — so opening the card shows it instantly instead of cold-starting.
             SkillFinder.shared.prewarm()
@@ -548,8 +547,7 @@ final class SkillGridItem: CardGridItem {
             }
         }
     }
-    override func mouseMoved(with event: NSEvent) { SkillHoverTip.shared.update(cursor: NSEvent.mouseLocation) }
-    override func mouseExited(with event: NSEvent) { hovering = false; applyHover(); SkillHoverTip.shared.cancel() }
+    override func mouseExited(with event: NSEvent) { hovering = false; applyHover() }
 }
 
 // MARK: - Folder tile (same card shape, gradient + folder glyph)

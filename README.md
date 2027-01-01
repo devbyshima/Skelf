@@ -44,7 +44,7 @@ detail view — one SwiftPM target, split into focused files under `Sources/Skel
 - **Grid of cards** — each skill is a card backed by a unique public-domain **NASA space
   image** (drawn from a bundled pool, disk-cached), with a generated gradient + icon fallback
   when offline or covers are off. Cards reflow to any width, scale on hover, and squash on
-  press; resting on one shows a minimal Liquid Glass hover tip (name, slash command, creator).
+  press.
 - **Auto-organized by creator** — skills group into a folder per owner automatically once an
   owner has two or more installed, with the creator's GitHub avatar on the folder tile. Skills
   from a creator's plugins and the ones you installed one by one share the same folder.
@@ -54,6 +54,9 @@ detail view — one SwiftPM target, split into focused files under `Sources/Skel
   the Claude app and claude.ai accounts, sit together in a **Claude** folder.
 - **Favorites** — toggle from a card's ★, a ⋯ menu, or the detail view; a pinned **Favorites**
   folder gathers them all, from the first one you add.
+- **Delete** — from a card's ⋯ menu or the skill's page: the skill, its copies and links go to the
+  Trash, and its entries leave the installer's records and Claude Code's settings. A plugin's skill
+  takes its plugin with it, after asking. What comes with Claude can't be deleted.
 - **Skill detail** — two columns under a full-bleed artwork banner: a scrollable, GitHub-style
   rendering of `SKILL.md` and a sticky sidebar (Source / Slash command / Details / Actions).
   The banner ripples (Metal shader) on open and on click; clicking it bounces the full artwork
@@ -129,7 +132,7 @@ live, as things change) it scans:
 
 | Location | What it finds |
 |----------|---------------|
-| **Installer layout** — `<base>/.agents/skills/<id>/SKILL.md` | name, description, version, body. A symlink in `<base>/.claude/skills/<id>` marks each **enabled** skill; `<base>/skills-lock.json` adds source repo + category. Checked at `~/Dev`, your home folder, and the launched project. |
+| **Installer layout** — `<base>/.agents/skills/<id>/SKILL.md` | name, description, version, body. A symlink in `<base>/.claude/skills/<id>` marks each **enabled** skill; `<base>/skills-lock.json` (or the global `~/.agents/.skill-lock.json`) adds source repo + category. Checked at `~/Dev`, your home folder, and the launched project. |
 | **Claude config dir** — `<config>/skills/` | standalone skills, at every base it can find: `$CLAUDE_CONFIG_DIR`, `~/.claude`, `$XDG_CONFIG_HOME/claude`, `~/.config/claude`. |
 | **Installed plugins** — `<config>/plugins/installed_plugins.json` and `plugins/synced/` | the skills each installed plugin loads, whether it's on (`enabledPlugins`), and its creator, from the plugin's manifest and its marketplace entry. |
 | **Claude's own skills** — `~/Library/Application Support/Claude/…/skills-plugin/` and `<config>/skills/synced/` | the skills Anthropic adds to the Claude app and to claude.ai accounts. The ones built into Claude Code have no files on disk, so Skelf carries a list of them. |
@@ -138,6 +141,11 @@ live, as things change) it scans:
 A skill shows as off when you turned it off in Claude Code's settings (`skillOverrides`, or
 `enabledPlugins` for a plugin), or when the installer layout has no `.claude/skills` link for it.
 Override the installer base dir with `SKILLS_DEV_DIR=…`.
+
+A skill the installer has no record of gets its creator from what's on your Mac: Xcode's own skills
+are Apple's, a copy of a skill in a repo you've cloned belongs to that repo's owner, and a project's
+skills belong to whoever its licence file names, or else to the project's GitHub owner. The same
+skill in two places shows once.
 
 Avatars and artwork cache under `~/Library/Caches/dev.fulltime.skelf/`; folders, favorites, and
 settings persist in `UserDefaults` (`dev.fulltime.skelf`).

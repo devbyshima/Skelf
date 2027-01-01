@@ -70,6 +70,8 @@ struct InstalledPlugin {
     /// The commit it was installed from, or HEAD.
     let ref: String
     let creator: Creator?
+    /// Nil for one that can't be uninstalled from here: claude.ai, or the company, would put it back.
+    var removal: SkillRemoval?
 
     /// A skill's SKILL.md path inside `repo`; "" when the plugin's place in the repo isn't known.
     func repoSkillPath(_ dir: URL) -> String {
@@ -110,11 +112,13 @@ enum PluginScanner {
                 guard let path = install["installPath"] as? String else { continue }
                 let root = URL(fileURLWithPath: path)
                 let project = (install["projectPath"] as? String).map { URL(fileURLWithPath: $0) }
-                if let plugin = read(root: root, entryName: entryName, market: market,
+                if var plugin = read(root: root, entryName: entryName, market: market,
                                      sha: install["gitCommitSha"] as? String,
                                      version: install["version"] as? String,
                                      installedAt: (install["installedAt"] as? String).flatMap(date),
                                      setting: ClaudeSettings(bases: [base], project: project).pluginSetting(id)) {
+                    let scope = install["scope"] as? String ?? "user"
+                    if scope != "managed" { plugin.removal = .plugin(id: id, scope: scope, project: project, base: base) }
                     out.append(plugin)
                 }
             }

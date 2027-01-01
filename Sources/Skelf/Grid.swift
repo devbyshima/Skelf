@@ -284,7 +284,7 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
 
     // Clear any hover tip first: reloadData() tears down items without firing mouseExited,
     // so a tip for a card that's about to vanish could otherwise stay stuck on screen.
-    func reload() { SkillHoverTip.shared.cancel(); buildEntries(); collectionView.reloadData(); updateEmptyState() }
+    func reload() { buildEntries(); collectionView.reloadData(); updateEmptyState() }
 
     /// Show the matching empty state when a screen lists nothing; hide it once there's content.
     private func updateEmptyState() {
@@ -522,6 +522,10 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
                 guard let self = self else { return }
                 self.model.folders.moveSkill(skill.id, from: self.folderId, to: self.model.folders.rootId)
             })
+        }
+        if skill.removal != nil {
+            menu.addItem(.separator())
+            menu.addItem(simpleItem("Delete Skill…") { [weak self] in self?.model.deleteSkill(skill) })
         }
         return menu
     }

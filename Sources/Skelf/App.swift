@@ -332,10 +332,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     private var recatWork: DispatchWorkItem?
-    /// True once the skill's actual GitHub page has been confirmed to exist. A plugin's skill, or
-    /// one that came with Claude, needs no check: Claude's own records say where it came from.
+    /// True once the skill's actual GitHub page has been confirmed to exist. Only what the
+    /// installer recorded needs that: for the rest, files on this Mac say where it came from.
     private func skillVerified(_ s: Skill) -> Bool {
-        if s.plugin != nil || s.preinstalled { return true }
+        if !s.needsCheck { return true }
         guard let u = s.skillGithubURL?.absoluteString else { return false }
         return GitHubVerifier.shared.status(u) == true
     }
@@ -345,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// confirmed). Skills whose page can't be verified stay unfiled at root.
     private func verifyAndCategorize() {
         folders.autoCategorize(store.skills, isVerified: skillVerified)
-        for s in store.skills where s.plugin == nil && !s.preinstalled {
+        for s in store.skills where s.needsCheck {
             guard let u = s.skillGithubURL?.absoluteString, GitHubVerifier.shared.status(u) == nil else { continue }
             GitHubVerifier.shared.verify(u) { [weak self] in self?.scheduleRecategorize() }
         }
@@ -446,10 +446,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Sound.play(.copy)
     }
 
+    private func delete(_ skill: Skill) {
+        SkillRemover.confirm(skill, among: store.skills) { [weak self] gone in
+            guard let self = self else { return }
+            let ids = Set(gone.map(\.id))
+            self.favorites.forget(ids)
+            ids.forEach(ArtStore.shared.forget)
+            if let clip = self.model?.clip, ids.contains(clip.id) { self.model?.clip = nil }
+            self.model?.path.removeAll { if case .skill(let id) = $0 { return ids.contains(id) } else { return false } }
+            self.reloadFromDisk(auto: false)
+        }
+    }
+
     private func showWindow() {
         if window == nil {
             let m = SkelfModel(store: store, favorites: favorites, folders: folders,
-                               copySkill: { [weak self] skill in self?.copy(skill) })
+                               copySkill: { [weak self] skill in self?.copy(skill) },
+                               deleteSkill: { [weak self] skill in self?.delete(skill) })
             model = m
             // SwiftUI navigation shell, bridged into the AppKit window so its
             // .navigationTitle + .toolbar drive the window's Liquid Glass toolbar.

@@ -21,13 +21,19 @@ struct Skill: Hashable {
     let installedAt: String
     let dirPath: String
     /// Who made it, when that's known (nil for a local skill).
-    let creator: Creator?
+    var creator: Creator?
+    /// Its page on GitHub has to be found before its creator gets a folder.
+    var needsCheck = false
     /// The plugin that brought it, for a plugin's skill.
     var plugin: String?
     /// It came with Claude; nobody had to install it.
     var preinstalled = false
     /// The commit its GitHub page is read at.
     var ref = "HEAD"
+    /// How it can be deleted; nil when it can't be.
+    var removal: SkillRemoval?
+    /// Where the same skill also is, when that isn't shown as a skill of its own.
+    var otherCopies: [String] = []
 
     /// What Claude Code answers to: `/<skill>`, or `/<plugin>:<skill>` for a plugin's skill.
     var initiator: String { "/" + id }
@@ -39,6 +45,15 @@ struct Skill: Hashable {
     }
     /// A skill built into Claude Code has no files to show.
     var isOnDisk: Bool { !dirPath.isEmpty }
+
+    /// Whether this is another copy of `other`: same name, and the same creator or description.
+    func isCopy(of other: Skill) -> Bool {
+        guard bareCommand == other.bareCommand else { return false }
+        if let creator, creator.key == other.creator?.key { return true }
+        return !description.isEmpty && description == other.description
+    }
+    /// The command without its plugin's name.
+    var bareCommand: Substring { id.split(separator: ":").last ?? "" }
 
     /// Whether a search for `q` (lowercased) finds it.
     func matches(_ q: String) -> Bool {
@@ -77,7 +92,7 @@ final class SkillStore {
     struct Root {
         let installed: URL
         let enabled: URL?
-        let lock: URL?
+        var lock: URL?
         var project: URL?    // the folder whose own .claude settings apply here too
     }
 
@@ -87,6 +102,9 @@ final class SkillStore {
     // app works for any user without configuration. Order = metadata priority (the first root to
     // hold a given skill id wins), so the rich installer layout is preferred over bare copies.
     private static var rootCache: [Root] = []
+    /// Repos found on the way that publish skills (a `skills/` folder in a git checkout). Nothing
+    /// in them is installed; they only tell where a copied skill came from.
+    private static var clones: [URL] = []
     private static var rootCacheStamp = Date.distantPast
 
     /// Discovered roots, cached briefly so the launch reload + watcher setup (and rapid
@@ -115,7 +133,11 @@ final class SkillStore {
             roots.append(contentsOf: skillRoots(in: URL(fileURLWithPath: (ov as NSString).expandingTildeInPath)))
         }
         roots.append(contentsOf: skillRoots(in: home.appendingPathComponent("Dev")))
-        roots.append(installerRoot(home))   // home's .claude/skills is a config base's, below
+        // What was installed for every project is recorded in one global file instead.
+        let globalLock = existingFile(home.appendingPathComponent(".agents/.skill-lock.json"))
+        var homeRoot = installerRoot(home)   // home's .claude/skills is a config base's, below
+        homeRoot.lock = homeRoot.lock.flatMap(existingFile) ?? globalLock
+        roots.append(homeRoot)
 
         // 2. The project Skelf was launched in, if any (installer layout or a plain .claude/skills).
         let cwd = URL(fileURLWithPath: fm.currentDirectoryPath)
@@ -125,7 +147,7 @@ final class SkillStore {
         //    skills/ directory.
         for base in configBases() {
             roots.append(Root(installed: base.appendingPathComponent("skills"), enabled: nil,
-                              lock: existingFile(base.appendingPathComponent("skills-lock.json"))))
+                              lock: existingFile(base.appendingPathComponent("skills-lock.json")) ?? globalLock))
         }
 
         // 4. Recursively scan common code folders for project-level skills in any repo.
@@ -158,7 +180,7 @@ final class SkillStore {
 
     /// Claude's config base directories, most authoritative first. `CLAUDE_CONFIG_DIR` is the
     /// official relocation lever; `XDG_CONFIG_HOME/claude` and the two defaults cover the rest.
-    private static func configBases() -> [URL] {
+    static func configBases() -> [URL] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let env = ProcessInfo.processInfo.environment
         var bases: [URL] = []
@@ -191,12 +213,16 @@ final class SkillStore {
             "Pods", ".next", "dist", "out", "target", "vendor", ".venv", "venv", ".cache",
             ".gradle", ".idea", ".svn", "__pycache__", "Carthage", ".swiftpm"]
         var roots: [Root] = []
+        clones = []
         var seen = Set<String>()
         var stack: [(URL, Int)] = starts.map { ($0, 0) }
         let maxVisited = 3000, maxDepth = 4
         while let (dir, depth) = stack.popLast(), seen.count < maxVisited {
             guard seen.insert(dir.resolvingSymlinksInPath().path).inserted else { continue }   // skip symlink cycles
             roots.append(contentsOf: skillRoots(in: dir).filter { isDirectory($0.installed) })
+            if isDirectory(dir.appendingPathComponent("skills")), existingFile(dir.appendingPathComponent(".git")) != nil {
+                clones.append(dir)
+            }
             guard depth < maxDepth else { continue }
             let children = (try? fm.contentsOfDirectory(at: dir,
                 includingPropertiesForKeys: [.isDirectoryKey], options: [])) ?? []
@@ -235,10 +261,10 @@ final class SkillStore {
         let fm = FileManager.default
         let dateFmt = DateFormatter(); dateFmt.dateFormat = "yyyy-MM-dd"
         var byId: [String: Skill] = [:]
-        var origin: [String: LockMeta] = [:]   // where a skill came from, whichever copy is shown
+        var recorded: [String: Origin] = [:]   // where a skill came from, whichever copy is shown
         let bases = Self.configBases()
         for root in Self.discoverRoots() {
-            let lock = root.lock.map { Self.parseLock($0) } ?? [:]
+            let lock = root.lock.map(Origin.records(in:)) ?? [:]
             let settings = ClaudeSettings(bases: bases, project: root.project)
             let dirs = (try? fm.contentsOfDirectory(at: root.installed,
                             includingPropertiesForKeys: [.isDirectoryKey],
@@ -249,12 +275,12 @@ final class SkillStore {
                 guard fm.fileExists(atPath: md.path) else { continue }
                 let linked = root.enabled.map { fm.fileExists(atPath: $0.appendingPathComponent(id).path) } ?? true
                 let enabled = linked && !settings.isOff(skill: id)
-                if let meta = lock[id], origin[id] == nil { origin[id] = meta }
+                if let record = lock[id], recorded[id] == nil { recorded[id] = record }
                 // First root to hold a skill wins — but a disabled copy in a high-priority root
                 // must not mask the same skill found enabled in a later one.
                 if let existing = byId[id], existing.enabled || !enabled { continue }
                 let frontmatter = Self.parseFrontmatter(md)
-                let meta = origin[id]
+                let origin = recorded[id] ?? Origin.unrecorded(dir, project: root.project, clones: Self.clones)
                 let files = (try? fm.contentsOfDirectory(atPath: dir.path))?.count ?? 1
                 var installed = "—"
                 if let attrs = try? fm.attributesOfItem(atPath: dir.path), let d = attrs[.modificationDate] as? Date {
@@ -265,14 +291,16 @@ final class SkillStore {
                     name: frontmatter.name ?? id,
                     description: frontmatter.description ?? "",
                     version: frontmatter.version,
-                    source: meta?.source ?? "local",
-                    category: Self.category(fromPath: meta?.skillPath ?? id),
-                    skillPath: meta?.skillPath ?? "\(id)/SKILL.md",
+                    source: origin.source,
+                    category: Self.category(fromPath: origin.skillPath),
+                    skillPath: origin.skillPath,
                     enabled: enabled,
                     fileCount: files,
                     installedAt: installed,
                     dirPath: dir.path,
-                    creator: Self.repoOwner(meta?.source).map { Creator(login: $0) }
+                    creator: origin.creator,
+                    needsCheck: origin.needsCheck,
+                    removal: .files
                 )
             }
         }
@@ -302,7 +330,8 @@ final class SkillStore {
                     dirPath: dir.path,
                     creator: plugin.creator,
                     plugin: plugin.name,
-                    ref: plugin.ref
+                    ref: plugin.ref,
+                    removal: plugin.removal
                 )
             }
         }
@@ -328,16 +357,27 @@ final class SkillStore {
             )
         }
         // By name, then by command: a plugin's skill can share its name with another one.
-        skills = byId.values.sorted { a, b in
+        skills = Self.withoutDoubles(Array(byId.values)).sorted { a, b in
             let order = a.name.localizedCaseInsensitiveCompare(b.name)
             return order == .orderedSame ? a.id < b.id : order == .orderedAscending
         }
     }
 
-    /// The owner in an `owner/repo` source; nil for `local` and other sources.
-    private static func repoOwner(_ source: String?) -> String? {
-        guard let source = source, source.contains("/") else { return nil }
-        return source.split(separator: "/").first.map(String.init)
+    /// The same skill can be here twice: copied into a project and also in a plugin, or in two of
+    /// the sets that come with Claude. Shows one: a copy that's on, has files to read, and comes
+    /// from a plugin (so it works in every project) goes first.
+    private static func withoutDoubles(_ all: [Skill]) -> [Skill] {
+        func rank(_ s: Skill) -> Int { (s.enabled ? 0 : 4) + (s.isOnDisk ? 0 : 2) + (s.plugin != nil ? 0 : 1) }
+        return Dictionary(grouping: all, by: \.bareCommand).values.flatMap { namesakes -> [Skill] in
+            var kept: [Skill] = []
+            for skill in namesakes.sorted(by: { (rank($0), $0.id) < (rank($1), $1.id) }) {
+                guard let i = kept.firstIndex(where: skill.isCopy(of:)) else { kept.append(skill); continue }
+                if skill.isOnDisk { kept[i].otherCopies.append(skill.dirPath) }
+                // A plugin knows who made the skill better than the project it was copied into.
+                if skill.plugin != nil, kept[i].plugin == nil, skill.creator != nil { kept[i].creator = skill.creator }
+            }
+            return kept
+        }
     }
 
     static func parseFrontmatter(_ url: URL) -> (name: String?, description: String?, version: String?) {
@@ -394,22 +434,6 @@ final class SkillStore {
             t = String(t.dropFirst().dropLast())
         }
         return t
-    }
-
-    struct LockMeta { let source: String; let skillPath: String }
-
-    static func parseLock(_ url: URL) -> [String: LockMeta] {
-        guard let data = try? Data(contentsOf: url),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let skills = obj["skills"] as? [String: Any] else { return [:] }
-        var out: [String: LockMeta] = [:]
-        for (k, v) in skills {
-            if let d = v as? [String: Any] {
-                out[k] = LockMeta(source: d["source"] as? String ?? "local",
-                                  skillPath: d["skillPath"] as? String ?? "")
-            }
-        }
-        return out
     }
 
     static func category(fromPath p: String) -> String {
@@ -483,6 +507,14 @@ final class Favorites {
 
     func toggle(_ id: String) {
         if ids.contains(id) { ids.remove(id) } else { ids.insert(id) }
+        UserDefaults.standard.set(Array(ids), forKey: key)
+        onChange?()
+    }
+
+    /// Drop skills that were deleted.
+    func forget(_ gone: Set<String>) {
+        guard !ids.isDisjoint(with: gone) else { return }
+        ids.subtract(gone)
         UserDefaults.standard.set(Array(ids), forKey: key)
         onChange?()
     }
