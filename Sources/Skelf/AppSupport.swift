@@ -157,13 +157,11 @@ final class AppSettings {
     var launchAtLogin: Bool {
         didSet {
             guard !applyingLogin, launchAtLogin != oldValue else { return }
-            do {
-                if launchAtLogin { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            } catch {
-                applyingLogin = true                       // system rejected it → reflect real state
-                launchAtLogin = (SMAppService.mainApp.status == .enabled)
-                applyingLogin = false
-            }
+            let isOn = LoginItem.set(launchAtLogin)
+            guard isOn != launchAtLogin else { return }
+            applyingLogin = true                       // system rejected it → reflect real state
+            launchAtLogin = isOn
+            applyingLogin = false
         }
     }
     /// Run from the menu bar with no Dock icon (activation policy .accessory).
@@ -206,7 +204,7 @@ final class AppSettings {
     static let artChanged = Notification.Name("SkelfArtSettingChanged")
 
     private init() {
-        launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        launchAtLogin = LoginItem.isOn
         menuBarOnly = UserDefaults.standard.bool(forKey: Keys.menuBarOnly)
         playSounds = Sound.enabled
         reduceMotion = UserDefaults.standard.bool(forKey: Keys.reduceMotion)

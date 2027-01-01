@@ -42,7 +42,7 @@ The app is one SwiftPM target split into focused files under `Sources/Skelf/`:
 | `MenuBar.swift` | the menu, toast, painting panel |
 | `EmptyState.swift`, `Isometric.swift` | empty pages and their moving pictures |
 | `Onboarding.swift`, `OnboardingScene.swift` | the five steps for new users, and the SceneKit world behind them |
-| `SettingsView.swift`, `AppSupport.swift` | the Settings window; settings, sounds, appearance, global hot key |
+| `SettingsView.swift`, `AppSupport.swift`, `LoginItem.swift` | the Settings window; settings, sounds, appearance, global hot key, opening at login |
 | `SkillFinder.swift`, `Removal.swift` | on-device AI search and explanations; deleting a skill |
 | `Art.swift` | NASA pictures and avatars: download, sizes, cache |
 | `Updater.swift`, `UpdateWindow.swift` | update check, SHA-256 verify, install in place; its window |

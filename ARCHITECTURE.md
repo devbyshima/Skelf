@@ -94,6 +94,10 @@ The update window: `UpdateModel`, `UpdateView` (with the release notes) and `Upd
 
 The menu-bar popover: `PopoverListController` (favorites and menu-bar folders, and the same search), its top line `MenuHeadView`, `ToastWindow` and `PaintingPanel`.
 
+#### [Sources/Skelf/LoginItem.swift](Sources/Skelf/LoginItem.swift)
+
+Turns opening at login on and off, and takes another copy of Skelf off the login list when it stands in the way.
+
 #### [Sources/Skelf/AppSupport.swift](Sources/Skelf/AppSupport.swift)
 
 The shared pieces: `Palette` (a folder's or a skill's own gradient), `Sound`, `AppAppearance`, `GlobalHotKey` (⌥⌘S) and `AppSettings`, the settings kept in `UserDefaults`.

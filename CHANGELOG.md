@@ -14,6 +14,12 @@ production. `## [Unreleased]` is what's on the branch but not yet tagged. See
 
 ## [Unreleased]
 
+### Fixed
+
+- **Launch at Login** refused to turn on when another copy of Skelf, in another folder, was the one
+  macOS opened at login. Skelf now takes that copy off the list first. When you turned Skelf off in
+  System Settings, the switch takes you there, since only you can allow it again.
+
 ## [2.0.0] - 2027-01-01
 
 ### Added
