@@ -298,13 +298,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let a = NSAlert()
         a.messageText = "Skelf Help"
         a.informativeText = """
-        Browse your installed Claude Code skills as a grid of painting-covered cards.
-
-        • Click a card to open its details, then Copy to put its /slash-command on the clipboard.
-        • Click a card's ★ to favorite it — favorites pin to the top and to the menu bar.
-        • Folders group skills by creator automatically; make your own with File ▸ New Folder.
-        • Press \(GlobalHotKey.displayString) anywhere to open the menu-bar popover.
-        • Tune behavior in Settings (⌘,) — Launch at Login, Menu Bar Only, theme, and more.
+        • Copy on a card puts the skill’s slash command on the clipboard. Click the card to read the skill.
+        • Click a card’s ★ to add the skill to Favorites, which also shows in the menu bar.
+        • Creators with two or more skills get a folder. Make your own with File ▸ New Folder.
+        • To delete a skill, use its ⋯ menu or the trash button on its page.
+        • Press \(GlobalHotKey.displayString) in any app to open Skelf from the menu bar. You can turn this off in Settings (⌘,).
         """
         a.addButton(withTitle: "OK")
         a.runModal()
@@ -319,7 +317,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     private func reloadFromDisk(auto: Bool) {
         if !auto { SkillStore.invalidateRootCache() }   // a manual Refresh re-scans for new roots
+        let before = store.skills
         store.reload()
+        // Claude rewrites its plugin and skill lists often without changing what's in them.
+        if auto, store.skills == before { return }
         ArtStore.shared.updateAssignment(store.skills.map { $0.id })
         folders.syncInstalled(Set(store.skills.map { $0.id }))
         verifyAndCategorize()
@@ -329,8 +330,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     private var recatWork: DispatchWorkItem?
-    /// True once the skill's actual GitHub page has been confirmed to exist.
+    /// True once the skill's actual GitHub page has been confirmed to exist. Only what the
+    /// installer recorded needs that: for the rest, files on this Mac say where it came from.
     private func skillVerified(_ s: Skill) -> Bool {
+        if !s.needsCheck { return true }
         guard let u = s.skillGithubURL?.absoluteString else { return false }
         return GitHubVerifier.shared.status(u) == true
     }
@@ -340,7 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// confirmed). Skills whose page can't be verified stay unfiled at root.
     private func verifyAndCategorize() {
         folders.autoCategorize(store.skills, isVerified: skillVerified)
-        for s in store.skills {
+        for s in store.skills where s.needsCheck {
             guard let u = s.skillGithubURL?.absoluteString, GitHubVerifier.shared.status(u) == nil else { continue }
             GitHubVerifier.shared.verify(u) { [weak self] in self?.scheduleRecategorize() }
         }
@@ -441,10 +444,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Sound.play(.copy)
     }
 
+    private func delete(_ skill: Skill) {
+        SkillRemover.confirm(skill, among: store.skills) { [weak self] gone in
+            guard let self = self else { return }
+            let ids = Set(gone.map(\.id))
+            self.favorites.forget(ids)
+            ids.forEach(ArtStore.shared.forget)
+            if let clip = self.model?.clip, ids.contains(clip.id) { self.model?.clip = nil }
+            self.model?.path.removeAll { if case .skill(let id) = $0 { return ids.contains(id) } else { return false } }
+            self.reloadFromDisk(auto: false)
+        }
+    }
+
     private func showWindow() {
         if window == nil {
             let m = SkelfModel(store: store, favorites: favorites, folders: folders,
-                               copySkill: { [weak self] skill in self?.copy(skill) })
+                               copySkill: { [weak self] skill in self?.copy(skill) },
+                               deleteSkill: { [weak self] skill in self?.delete(skill) })
             model = m
             // SwiftUI navigation shell, bridged into the AppKit window so its
             // .navigationTitle + .toolbar drive the window's Liquid Glass toolbar.
@@ -492,9 +508,10 @@ struct SkelfMain {
             store.reload()
             let on = store.skills.filter { $0.enabled }.count
             print("Skelf — \(store.skills.count) skills (\(on) enabled, \(store.skills.count - on) off)")
+            let width = store.skills.map(\.initiator.count).max() ?? 0
             for s in store.skills {
                 let mark = s.enabled ? "●" : "○"
-                print("\(mark) \(s.initiator.padding(toLength: 28, withPad: " ", startingAt: 0)) [\(s.category)]  \(s.source)")
+                print("\(mark) \(s.initiator.padding(toLength: width, withPad: " ", startingAt: 0)) [\(s.category)]  \(s.source)\(s.creator.map { "  by " + $0.name } ?? "")")
             }
             exit(0)
         }

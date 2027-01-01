@@ -419,10 +419,7 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
             // (every folder + every skill; matched on name/description/category/source;
             // enabled before off, name order), so search behaves identically in both.
             let foundFolders = folders.allFolders().filter { $0.name.lowercased().contains(q) }
-            var matched = store.skills.filter {
-                $0.name.lowercased().contains(q) || $0.category.lowercased().contains(q)
-                    || $0.description.lowercased().contains(q) || $0.source.lowercased().contains(q)
-            }
+            var matched = store.skills.filter { $0.matches(q) }
 
             // On-device AI fallback (same behavior as the main window grid): when a literal
             // search finds little but the query reads like a task, rank by what skills do.
@@ -628,13 +625,15 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
 
     // Creator folders show the creator's GitHub avatar; user folders keep the folder glyph.
     private func folderThumb(_ node: FolderStore.Node) -> NSView {
-        guard let creator = node.autoCreator else { return folderIcon() }
+        guard node.autoCreator != nil else { return folderIcon() }
         let t = RowThumb()
         t.translatesAutoresizingMaskIntoConstraints = false
         t.widthAnchor.constraint(equalToConstant: 30).isActive = true
         t.heightAnchor.constraint(equalToConstant: 30).isActive = true
-        if let img = AvatarStore.shared.cached(creator) { t.setImage(img) } else {
+        let creator = node.creatorLogin
+        if let img = creator.flatMap(AvatarStore.shared.cached) { t.setImage(img) } else {
             t.setCG(SkillArtView.gradientImage(node.name, monogram: true))
+            guard let creator = creator else { return t }
             AvatarStore.shared.fetch(creator) { [weak t] img in
                 guard let t = t, let img = img else { return }; t.setImage(img)
             }

@@ -10,7 +10,7 @@ It is one SwiftPM executable target, split into focused files under `Sources/Ske
 
 ## What Skelf is NOT
 
-- Skelf is not a skill manager. It reads skills from disk and never installs, enables, disables or edits them. Its folders are display-only and never touch Claude's config.
+- Skelf is not a skill manager. It reads skills from disk and never installs, enables, disables or edits them; the one thing it does is delete one, when asked. Its folders are display-only and never touch Claude's config.
 - Skelf does not run skills. It copies `/<skill>` for the person to paste into a session.
 - Skelf is not a cloud service: no account, no analytics, no telemetry.
 
@@ -20,7 +20,23 @@ It is one SwiftPM executable target, split into focused files under `Sources/Ske
 
 #### [Sources/Skelf/Skills.swift](Sources/Skelf/Skills.swift)
 
-`Skill` (its source, category, whether it is enabled, and `initiator`, the slash command), `SkillStore` (`discoverRoots()`: the installer layout, every Claude config base and its plugins, and a bounded scan of code folders; `parseFrontmatter` and `parseLock` for `skills-lock.json`), `SkillWatcher` (FSEvents), `Favorites`, and `FolderStore` (the folder tree, a folder per creator through `autoCategorize`, and the folders shown in the menu bar).
+`Skill` (its source, category, whether it is enabled, and `initiator`, the slash command), `SkillStore` (`discoverRoots()`: the installer layout, every Claude config base, and a bounded scan of code folders; `withoutDoubles`, which shows the same skill once; `parseFrontmatter`), `SkillWatcher` (FSEvents), `Favorites`, and `FolderStore` (the folder tree, a folder per creator through `autoCategorize`, and the folders shown in the menu bar).
+
+#### [Sources/Skelf/Plugins.swift](Sources/Skelf/Plugins.swift)
+
+`PluginScanner` (the plugins Claude Code has installed, read from `installed_plugins.json` and the claude.ai `synced` manifests, never from a marketplace's own clone), `ClaudeSettings` (what Claude Code's settings files turn on and off, for plugins and for skills), `InstalledPlugin` (the skill directories it loads, whether it's on, and the repo and commit it came from) and `Creator` (who made a skill, and their GitHub account when it's known; its `key` matches an author's name to an account).
+
+#### [Sources/Skelf/Origins.swift](Sources/Skelf/Origins.swift)
+
+`Origin`: where a skill outside any plugin came from and who made it, from the installer's records (`records(in:)`) or, without one, from the files themselves (`unrecorded`: Xcode's exports, cloned repos, a licence, the project's git remote).
+
+#### [Sources/Skelf/Removal.swift](Sources/Skelf/Removal.swift)
+
+`SkillRemover`: asks, then moves a skill's copies and links to the Trash and takes its entries out of the JSON files that name it (`JSONText`, which leaves every other byte alone), or uninstalls its plugin with `claude plugin uninstall`. That takes away one install: a plugin can have one for the user and one per project, so the question names the ones that stay, and its skills are forgotten only when none do. `SkillRemoval` says which of the two a skill needs; nil means it can't be deleted.
+
+#### [Sources/Skelf/ClaudeSkills.swift](Sources/Skelf/ClaudeSkills.swift)
+
+`ClaudeSkillScanner`: the skills that come with Claude, from the Claude app's and claude.ai's manifests, plus the hand-kept list of the ones built into Claude Code, which has no files for them.
 
 #### [Sources/Skelf/SkillFinder.swift](Sources/Skelf/SkillFinder.swift)
 
@@ -48,7 +64,7 @@ The update window: `UpdateModel`, `UpdateView` (with the release notes) and `Upd
 
 #### [Sources/Skelf/Grid.swift](Sources/Skelf/Grid.swift)
 
-`GridViewController` over a `GridCollectionView` with `CardFlowLayout` and `SectionHeaderView`, and the window's search. The cards themselves are in `Cards.swift` (`SkillGridItem`, `FolderGridItem`, `SkillArtView`, `GlassCircleButton`), with `SkillHoverTip` (`HoverTip.swift`) and `GridEmptyState` (`EmptyState.swift`).
+`GridViewController` over a `GridCollectionView` with `CardFlowLayout` and `SectionHeaderView`, and the window's search. The cards themselves are in `Cards.swift` (`SkillGridItem`, `FolderGridItem`, `SkillArtView`, `GlassCircleButton`), with `GridEmptyState` (`EmptyState.swift`).
 
 #### [Sources/Skelf/Detail.swift](Sources/Skelf/Detail.swift)
 
@@ -82,7 +98,7 @@ Runtime resources, loaded through `skelfResourceBundle`: `art-map.json` (the poo
 
 ## External Pieces
 
-- **Claude Code's skill layouts:** the `npx skills` installer layout (`.agents/skills`, `.claude/skills` symlinks, `skills-lock.json`), the Claude config bases (`$CLAUDE_CONFIG_DIR`, `~/.claude`, `~/.config/claude`) with their plugin and marketplace skills, and projects' own `.claude/skills`.
+- **Claude Code's skill layouts:** the `npx skills` installer layout (`.agents/skills`, `.claude/skills` symlinks, `skills-lock.json`), the Claude config bases (`$CLAUDE_CONFIG_DIR`, `~/.claude`, `~/.config/claude`) with the plugins installed there, and projects' own `.claude/skills`. The Claude app's own skills are read from its Application Support folder.
 - **NASA:** card art is public-domain imagery from images.nasa.gov, listed in `art-map.json`. Skelf isn't affiliated with or endorsed by NASA.
 - **GitHub:** creators' avatars (github.com), and releases through the GitHub Releases API, each carrying `Skelf.dmg` and `SHA256SUMS`.
 - **Apple Intelligence:** the on-device model behind AI search, through Foundation Models.
@@ -96,7 +112,7 @@ Runtime resources, loaded through `skelfResourceBundle`: `art-map.json` (the poo
 ## What does finding and copying a skill look like?
 
 1. At launch `AppDelegate` loads `SkillStore`, which walks `discoverRoots()` and reads each `SKILL.md`'s frontmatter; `SkillWatcher` watches `SkillStore.watchPaths()` and reloads on any change.
-2. `FolderStore.syncInstalled` and `autoCategorize` file the skills into a folder per creator once a creator has two or more; `Favorites` gathers the starred ones.
+2. `PluginScanner` and `ClaudeSkillScanner` add the plugins' skills and Claude's own. `FolderStore.syncInstalled` and `autoCategorize` file the skills into a folder per creator once a creator has two or more, and what came with Claude into a folder of its own; `Favorites` gathers the starred ones.
 3. The grid (`GridViewController`) or the popover (`PopoverListController`) shows them. Search matches name, description, category and creator, and asks `SkillFinder.rank` when the query reads like a sentence and few skills match.
 4. Copy puts the skill's `initiator` (`/<id>`) on the pasteboard and plays a sound; the popover shows a toast.
 
@@ -124,6 +140,8 @@ Things the code relies on that are easy to break:
 - **The channel** is stamped into `Info.plist` as `SKELFReleaseChannel`. `swift build` makes no `Info.plist`, so it reports version `dev` and channel `dev`, and auto-update stays off.
 - **Resources** load through `skelfResourceBundle`, so SwiftPM and `build.sh` builds both find them; a new runtime resource goes in `Sources/Skelf/Resources`, in `Package.swift`, and is copied by `build.sh`.
 - **The menu-bar icon** is a vector template PDF: an SVG rasterized at runtime draws blank in the status bar against the macOS 26 SDK.
+- **Commands are ids:** a skill's `id` is what follows the slash, so a plugin's skill is `<plugin>:<skill>` and never hides a standalone skill of the same name. Favorites and folders are stored by it.
+- **The built-in list** in `ClaudeSkills.swift` and the Xcode list in `Origins.swift` are kept by hand; check the first against a new Claude Code release with the command in its comment.
 - **Read-only:** nothing writes to a skill's files or to Claude's config. Folders, favorites and settings live only in `UserDefaults` (`dev.fulltime.skelf`), and art and avatars only in the cache.
 - **Swift 5 language mode** (`swiftLanguageModes: [.v5]`, `-swift-version 5` in `build.sh`): the singletons predate Swift 6 strict concurrency.
 - **Flags are temporary:** a shipped feature's `FeatureFlag` and its `FeatureFlags.isOn` branches go in the same pull request.

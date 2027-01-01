@@ -284,7 +284,7 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
 
     // Clear any hover tip first: reloadData() tears down items without firing mouseExited,
     // so a tip for a card that's about to vanish could otherwise stay stuck on screen.
-    func reload() { SkillHoverTip.shared.cancel(); buildEntries(); collectionView.reloadData(); updateEmptyState() }
+    func reload() { buildEntries(); collectionView.reloadData(); updateEmptyState() }
 
     /// Show the matching empty state when a screen lists nothing; hide it once there's content.
     private func updateEmptyState() {
@@ -318,8 +318,7 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
     }
 
     private func skillMatches(_ s: Skill, _ q: String) -> Bool {
-        q.isEmpty || s.name.lowercased().contains(q) || s.description.lowercased().contains(q)
-            || s.category.lowercased().contains(q) || s.source.lowercased().contains(q)
+        q.isEmpty || s.matches(q)
     }
 
     private func buildEntries() {
@@ -374,11 +373,10 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
         let skills = here.filter { $0.enabled && skillMatches($0, q) }     // stored order; favoriting never reorders
         let off = here.filter { !$0.enabled && skillMatches($0, q) }
         var folderEntries: [GridEntry] = folders.map { .folder($0) }
-        // Pin the special Favorites folder first on the home grid (not while searching). Skip it
-        // when nothing is installed at all, so the home screen shows the "No Skills Installed"
-        // empty state instead of a lone, useless Favorites card.
-        if folderId == model.folders.rootId && q.isEmpty && !model.store.skills.isEmpty {
-            let favCount = model.store.skills.filter { model.favorites.isFavorite($0.id) }.count
+        // Pin the special Favorites folder first on the home grid (not while searching), once
+        // there's a favorite to put in it.
+        let favCount = model.store.skills.filter { model.favorites.isFavorite($0.id) }.count
+        if folderId == model.folders.rootId && q.isEmpty && favCount > 0 {
             folderEntries.insert(.favorites(favCount), at: 0)
         }
         var s: [(title: String, items: [GridEntry])] = []
@@ -525,6 +523,10 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
                 self.model.folders.moveSkill(skill.id, from: self.folderId, to: self.model.folders.rootId)
             })
         }
+        if let removal = skill.removal {
+            menu.addItem(.separator())
+            menu.addItem(simpleItem(removal.title + "…") { [weak self] in self?.model.deleteSkill(skill) })
+        }
         return menu
     }
 
@@ -563,7 +565,13 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
         if count > 0 {
             let a = NSAlert()
             a.messageText = "Delete “\(n.name)”?"
-            a.informativeText = "Its \(count) item\(count == 1 ? "" : "s") move back to the parent. Your skills aren't uninstalled — this only changes how they're organized here."
+            let items = [(n.skills.count, "skill"), (n.folders.count, "folder")].filter { $0.0 > 0 }
+                .map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }.joined(separator: " and ")
+            a.informativeText = "Its \(items) \(count == 1 ? "moves" : "move") to “\(model.folderName(n.parent ?? model.folders.rootId))”. No skills are deleted."
+                // autoCategorize runs on every reload, and groups what sits at the top level again.
+                + ((n.parent == model.folders.rootId ? n.autoCreator : nil).map {
+                    "\n\nSkelf groups skills by creator, so a “\($0)” folder comes back the next time it loads your skills."
+                } ?? "")
             a.addButton(withTitle: "Delete Folder")
             a.addButton(withTitle: "Cancel")
             if a.runModal() != .alertFirstButtonReturn { return }

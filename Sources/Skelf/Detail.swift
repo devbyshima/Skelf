@@ -342,7 +342,6 @@ final class SkillDetailView: NSView {
         self.skill = skill
         artToken += 1
         let token = artToken
-        let creator = skill.source.contains("/") ? skill.source.split(separator: "/").first.map(String.init) : nil
         // The header banner wears the skill's own art (same as its card); the Source
         // sidebar below keeps the creator avatar.
         if let img = ArtStore.shared.cached(skill.id) { banner.setAvatar(img) } else {
@@ -385,12 +384,14 @@ final class SkillDetailView: NSView {
             setBody(NSAttributedString(string: "Loading…",
                 attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.tertiaryLabelColor]))
             let mdPath = skill.skillMDPath
+            let noBody = skill.isOnDisk ? "This skill's SKILL.md has no content beyond its frontmatter."
+                : "This skill is built into Claude Code, which keeps its instructions inside the app. There is no SKILL.md to show."
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let raw = (try? String(contentsOfFile: mdPath, encoding: .utf8)) ?? ""
                 let body = splitFrontmatter(raw)
                 let bodyTrim = body.trimmingCharacters(in: .whitespacesAndNewlines)
                 let attr = bodyTrim.isEmpty
-                    ? NSAttributedString(string: "This skill's SKILL.md has no content beyond its frontmatter.",
+                    ? NSAttributedString(string: noBody,
                                          attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor])
                     : renderGitHubMarkdown(bodyTrim)
                 DispatchQueue.main.async {
@@ -401,7 +402,7 @@ final class SkillDetailView: NSView {
             }
         }
 
-        rebuildSidebar(skill, isFavorite: isFavorite, creator: creator, token: token)
+        rebuildSidebar(skill, isFavorite: isFavorite, token: token)
         if isNewSkill { animateContentIn() }
     }
 
@@ -523,15 +524,15 @@ final class SkillDetailView: NSView {
         return img
     }
 
-    private func rebuildSidebar(_ skill: Skill, isFavorite: Bool, creator: String?, token: Int) {
+    private func rebuildSidebar(_ skill: Skill, isFavorite: Bool, token: Int) {
         sidebarStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let creatorName = creator ?? "Local"
+        let creatorName = skill.creator?.name ?? "Local"
 
         // Source card (avatar + repo + View on GitHub)
         let avatar = SkillArtView(); avatar.translatesAutoresizingMaskIntoConstraints = false
         avatar.layer?.cornerRadius = 8; avatar.showScrim = false
         avatar.setGradient(creatorName)
-        if let creator = creator {
+        if let creator = skill.creator?.login {
             if let img = AvatarStore.shared.cached(creator) { avatar.setAvatar(img) } else { AvatarStore.shared.fetch(creator) { [weak self] img in
                 guard let self = self, self.artToken == token, let img = img else { return }
                 avatar.setAvatar(img) } }
@@ -578,10 +579,13 @@ final class SkillDetailView: NSView {
         meta.orientation = .vertical; meta.alignment = .leading; meta.spacing = 7
         meta.translatesAutoresizingMaskIntoConstraints = false
         meta.addArrangedSubview(metaRow("Status", skill.enabled ? "Enabled" : "Installed · off"))
-        meta.addArrangedSubview(metaRow("Version", skill.version ?? "unversioned"))
-        meta.addArrangedSubview(metaRow("Category", skill.category))
-        meta.addArrangedSubview(metaRow("Files", "\(skill.fileCount)"))
-        meta.addArrangedSubview(metaRow("Installed", skill.installedAt))
+        if let plugin = skill.plugin { meta.addArrangedSubview(metaRow("Plugin", plugin)) }
+        if skill.isOnDisk {
+            meta.addArrangedSubview(metaRow("Version", skill.version ?? "unversioned"))
+            meta.addArrangedSubview(metaRow("Category", skill.category))
+            meta.addArrangedSubview(metaRow("Files", "\(skill.fileCount)"))
+            meta.addArrangedSubview(metaRow("Installed", skill.installedAt))
+        }
         addCard(card("Details", meta))
     }
 

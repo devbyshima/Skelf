@@ -19,6 +19,7 @@ final class SkelfModel {
     @ObservationIgnored let favorites: Favorites
     @ObservationIgnored let folders: FolderStore
     @ObservationIgnored let copySkill: (Skill) -> Void
+    @ObservationIgnored let deleteSkill: (Skill) -> Void
 
     var path: [Route] = []
     var reloadToken = 0
@@ -27,11 +28,13 @@ final class SkelfModel {
     struct Clip { let id: String; let isFolder: Bool; let cut: Bool; let source: String; let name: String }
     var clip: Clip?
 
-    init(store: SkillStore, favorites: Favorites, folders: FolderStore, copySkill: @escaping (Skill) -> Void) {
+    init(store: SkillStore, favorites: Favorites, folders: FolderStore,
+         copySkill: @escaping (Skill) -> Void, deleteSkill: @escaping (Skill) -> Void) {
         self.store = store
         self.favorites = favorites
         self.folders = folders
         self.copySkill = copySkill
+        self.deleteSkill = deleteSkill
     }
 
     func bumpReload() { reloadToken &+= 1 }
@@ -313,6 +316,12 @@ struct SkillDetailScreen: View {
                         Image(systemName: fav ? "star.fill" : "star")
                     }
                     .help(fav ? "Unfavorite" : "Favorite")
+                    if let skill = model.skill(skillId), let removal = skill.removal {
+                        Button { model.deleteSkill(skill) } label: {
+                            Image(systemName: "trash").accessibilityLabel(removal.title)
+                        }
+                        .help(removal.title)
+                    }
                 }
             }
             .toolbarBackground(.hidden, for: .windowToolbar)  // transparent — the banner is the only background

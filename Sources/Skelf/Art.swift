@@ -177,6 +177,12 @@ final class ArtStore {
         }
     }
 
+    /// Forget one skill's image, once the skill is deleted.
+    func forget(_ id: String) {
+        mem[id] = nil
+        try? FileManager.default.removeItem(at: diskURL(id))
+    }
+
     private func diskURL(_ id: String) -> URL {
         dir.appendingPathComponent(id.replacingOccurrences(of: "/", with: "_") + ".img")
     }

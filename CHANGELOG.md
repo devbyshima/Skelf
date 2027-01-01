@@ -23,17 +23,47 @@ production. `## [Unreleased]` is what's on the branch but not yet tagged. See
 
 - Comprehensive skill detection. Skelf now finds skills wherever Claude Code keeps them, instead
   of reading a single `~/Dev` base: it honors `CLAUDE_CONFIG_DIR` / `XDG_CONFIG_HOME`, scans every
-  Claude config base (`~/.claude`, `~/.config/claude`), includes plugin- and marketplace-provided
-  skills (each attributed to its plugin/marketplace), keeps the `npx skills` installer layout, and
+  Claude config base (`~/.claude`, `~/.config/claude`), keeps the `npx skills` installer layout, and
   does a bounded scan of common code folders (`~/Dev`, `~/Developer`, `~/Projects`, …) for
   project-level `.claude/skills`.
 
+- **Plugin skills, grouped by creator.** Skelf shows the skills of every Claude Code plugin you have
+  installed, copies their full command (`/<plugin>:<skill>`), and works out who made each plugin.
+  They share one folder with anything else you have from the same creator. Plugins you turned off
+  show as off, and plugins a marketplace only offers are left out.
+
+- **A folder for what comes with Claude.** The skills built into Claude Code, and the ones Anthropic
+  adds to the Claude app and to claude.ai accounts, now appear in a folder named Claude.
+
+- **Delete a skill** from its page or its card's ⋯ menu. The skill, its copies and the links to it go
+  to the Trash, and its entries leave the installer's records and Claude Code's settings. For a
+  plugin's skill, Skelf offers to uninstall the plugin; one that's also installed elsewhere, for
+  another project say, stays there, and the question says so. What comes with Claude can't be deleted.
+
 ### Changed
+
+- The **Favorites** folder appears once you favorite a skill, instead of sitting there empty.
+
+- Skills you turned off in Claude Code's settings (`skillOverrides`) now show as off.
+
+- Far fewer skills are left without a creator. Skelf now reads the `npx skills` global record, and
+  recognizes skills installed from a website, exported by Xcode, copied from a repo you have cloned,
+  or kept in a project, which go under the project's GitHub owner or the name in the skill's licence.
 
 - Re-licensed from MIT to the **PolyForm Noncommercial License 1.0.0**. Skelf stays free to
   install, use, and change for any non-commercial purpose, but it can't be sold or used in anything
   that earns money. (Anything already published under MIT remains under MIT.)
 
+### Fixed
+
+- Skills that sit straight in a folder's `.claude/skills` were missed when that folder also used the
+  `npx skills` installer (`.agents/skills`). Both are read now.
+
+- The same skill no longer shows twice when you have it both in a plugin and as a copy in a project.
+
+### Removed
+
+- The tip that followed the pointer over a card, with the skill's name, command and creator.
 
 ## [1.5.3] - 2026-06-24
 

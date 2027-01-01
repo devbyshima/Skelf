@@ -33,13 +33,13 @@ struct GridEmptyState: View {
             ContentUnavailableView {
                 Label("No Favorites Yet", systemImage: "star")
             } description: {
-                Text("Open any skill and tap the star to pin it here for quick access.")
+                Text("Click the star on a skill to add it here.")
             }
         case .emptyFolder:
             ContentUnavailableView {
                 Label("Empty Folder", systemImage: "folder")
             } description: {
-                Text("Drag skills or folders in, or press ⌘N to add a sub-folder.")
+                Text("To add a skill, choose Move to Folder in its ⋯ menu. To add a folder, press ⌘N.")
             }
         case .noSkills:
             ContentUnavailableView {
