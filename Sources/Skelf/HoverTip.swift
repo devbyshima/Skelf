@@ -125,8 +125,8 @@ final class SkillHoverTip {
         guard let skill = pendingSkill else { return }
         nameLabel.stringValue = skill.name
         cmdLabel.stringValue = skill.initiator
-        let creator = FolderStore.creatorName(skill.source)
-        var meta = (creator.isEmpty || creator == "Local") ? "" : "by \(creator)"
+        let creator = skill.creator?.name ?? (skill.source == "local" ? "" : skill.source)
+        var meta = creator.isEmpty ? "" : "by \(creator)"
         if !skill.enabled { meta += meta.isEmpty ? "Disabled" : "  ·  off" }
         metaLabel.stringValue = meta
         metaLabel.isHidden = meta.isEmpty

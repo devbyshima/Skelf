@@ -46,11 +46,14 @@ detail view — one SwiftPM target, split into focused files under `Sources/Skel
   when offline or covers are off. Cards reflow to any width, scale on hover, and squash on
   press; resting on one shows a minimal Liquid Glass hover tip (name, slash command, creator).
 - **Auto-organized by creator** — skills group into a folder per owner automatically once an
-  owner has two or more installed, with the creator's GitHub avatar on the folder tile.
+  owner has two or more installed, with the creator's GitHub avatar on the folder tile. Skills
+  from a creator's plugins and the ones you installed one by one share the same folder.
   Singletons stay loose, and you can make your own folders (display-only — they never touch
   Claude's config).
+- **What comes with Claude** — the skills built into Claude Code, and the ones Anthropic adds to
+  the Claude app and claude.ai accounts, sit together in a **Claude** folder.
 - **Favorites** — toggle from a card's ★, a ⋯ menu, or the detail view; a pinned **Favorites**
-  folder gathers them all.
+  folder gathers them all, from the first one you add.
 - **Skill detail** — two columns under a full-bleed artwork banner: a scrollable, GitHub-style
   rendering of `SKILL.md` and a sticky sidebar (Source / Slash command / Details / Actions).
   The banner ripples (Metal shader) on open and on click; clicking it bounces the full artwork
@@ -127,12 +130,14 @@ live, as things change) it scans:
 | Location | What it finds |
 |----------|---------------|
 | **Installer layout** — `<base>/.agents/skills/<id>/SKILL.md` | name, description, version, body. A symlink in `<base>/.claude/skills/<id>` marks each **enabled** skill; `<base>/skills-lock.json` adds source repo + category. Checked at `~/Dev`, your home folder, and the launched project. |
-| **Claude config dir** — `<config>/skills/` and `<config>/plugins/**/skills/` | standalone and **plugin/marketplace** skills, at every base it can find: `$CLAUDE_CONFIG_DIR`, `~/.claude`, `$XDG_CONFIG_HOME/claude`, `~/.config/claude`. |
-| **Project skills** — a bounded scan of `~/Dev`, `~/Developer`, `~/Projects`, `~/code`, … | any repo with a `.claude/skills` or `.agents/skills` directory. |
+| **Claude config dir** — `<config>/skills/` | standalone skills, at every base it can find: `$CLAUDE_CONFIG_DIR`, `~/.claude`, `$XDG_CONFIG_HOME/claude`, `~/.config/claude`. |
+| **Installed plugins** — `<config>/plugins/installed_plugins.json` and `plugins/synced/` | the skills each installed plugin loads, whether it's on (`enabledPlugins`), and its creator, from the plugin's manifest and its marketplace entry. |
+| **Claude's own skills** — `~/Library/Application Support/Claude/…/skills-plugin/` and `<config>/skills/synced/` | the skills Anthropic adds to the Claude app and to claude.ai accounts. The ones built into Claude Code have no files on disk, so Skelf carries a list of them. |
+| **Project skills** — a bounded scan of `~/Dev`, `~/Developer`, `~/Projects`, `~/code`, … | any repo with a `.claude/skills` or `.agents/skills` directory, or both. |
 
-Skills in a plain `skills/` or plugin directory are always enabled; only the installer layout
-tracks enabled/disabled (via the `.claude/skills` symlink). Override the installer base dir with
-`SKILLS_DEV_DIR=…`.
+A skill shows as off when you turned it off in Claude Code's settings (`skillOverrides`, or
+`enabledPlugins` for a plugin), or when the installer layout has no `.claude/skills` link for it.
+Override the installer base dir with `SKILLS_DEV_DIR=…`.
 
 Avatars and artwork cache under `~/Library/Caches/dev.fulltime.skelf/`; folders, favorites, and
 settings persist in `UserDefaults` (`dev.fulltime.skelf`).

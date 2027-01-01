@@ -618,7 +618,7 @@ final class FolderGridItem: CardGridItem {
         menuCircle.isHidden = false
         // creator folders wear the creator's avatar; custom folders show a 2×2 mosaic of
         // their skills' paintings (album-cover style); empty folders fall back to a gradient.
-        if let creator = node.autoCreator {
+        if let creator = node.creatorLogin {
             artKey = creator
             if let img = AvatarStore.shared.cached(creator) { art.setAvatar(img) } else {
                 art.setGradient(node.name)
@@ -628,7 +628,7 @@ final class FolderGridItem: CardGridItem {
                     self.art.setAvatar(img)
                 }
             }
-        } else if !mosaicSkills.isEmpty {
+        } else if node.autoCreator == nil, !mosaicSkills.isEmpty {
             artKey = "mosaic:" + node.id
             rebuildMosaic(node: node, skills: Array(mosaicSkills.prefix(4)))
         } else {

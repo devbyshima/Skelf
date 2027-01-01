@@ -23,16 +23,32 @@ production. `## [Unreleased]` is what's on the branch but not yet tagged. See
 
 - Comprehensive skill detection. Skelf now finds skills wherever Claude Code keeps them, instead
   of reading a single `~/Dev` base: it honors `CLAUDE_CONFIG_DIR` / `XDG_CONFIG_HOME`, scans every
-  Claude config base (`~/.claude`, `~/.config/claude`), includes plugin- and marketplace-provided
-  skills (each attributed to its plugin/marketplace), keeps the `npx skills` installer layout, and
+  Claude config base (`~/.claude`, `~/.config/claude`), keeps the `npx skills` installer layout, and
   does a bounded scan of common code folders (`~/Dev`, `~/Developer`, `~/Projects`, …) for
   project-level `.claude/skills`.
 
+- **Plugin skills, grouped by creator.** Skelf shows the skills of every Claude Code plugin you have
+  installed, copies their full command (`/<plugin>:<skill>`), and works out who made each plugin.
+  They share one folder with anything else you have from the same creator. Plugins you turned off
+  show as off, and plugins a marketplace only offers are left out.
+
+- **A folder for what comes with Claude.** The skills built into Claude Code, and the ones Anthropic
+  adds to the Claude app and to claude.ai accounts, now appear in a folder named Claude.
+
 ### Changed
+
+- The **Favorites** folder appears once you favorite a skill, instead of sitting there empty.
+
+- Skills you turned off in Claude Code's settings (`skillOverrides`) now show as off.
 
 - Re-licensed from MIT to the **PolyForm Noncommercial License 1.0.0**. Skelf stays free to
   install, use, and change for any non-commercial purpose, but it can't be sold or used in anything
   that earns money. (Anything already published under MIT remains under MIT.)
+
+### Fixed
+
+- Skills that sit straight in a folder's `.claude/skills` were missed when that folder also used the
+  `npx skills` installer (`.agents/skills`). Both are read now.
 
 
 ## [1.5.3] - 2026-06-24

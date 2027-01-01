@@ -319,7 +319,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     private func reloadFromDisk(auto: Bool) {
         if !auto { SkillStore.invalidateRootCache() }   // a manual Refresh re-scans for new roots
+        let before = store.skills
         store.reload()
+        // Claude rewrites its plugin and skill lists often without changing what's in them.
+        if auto, store.skills == before { return }
         ArtStore.shared.updateAssignment(store.skills.map { $0.id })
         folders.syncInstalled(Set(store.skills.map { $0.id }))
         verifyAndCategorize()
@@ -329,8 +332,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     private var recatWork: DispatchWorkItem?
-    /// True once the skill's actual GitHub page has been confirmed to exist.
+    /// True once the skill's actual GitHub page has been confirmed to exist. A plugin's skill, or
+    /// one that came with Claude, needs no check: Claude's own records say where it came from.
     private func skillVerified(_ s: Skill) -> Bool {
+        if s.plugin != nil || s.preinstalled { return true }
         guard let u = s.skillGithubURL?.absoluteString else { return false }
         return GitHubVerifier.shared.status(u) == true
     }
@@ -340,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// confirmed). Skills whose page can't be verified stay unfiled at root.
     private func verifyAndCategorize() {
         folders.autoCategorize(store.skills, isVerified: skillVerified)
-        for s in store.skills {
+        for s in store.skills where s.plugin == nil && !s.preinstalled {
             guard let u = s.skillGithubURL?.absoluteString, GitHubVerifier.shared.status(u) == nil else { continue }
             GitHubVerifier.shared.verify(u) { [weak self] in self?.scheduleRecategorize() }
         }
@@ -492,9 +497,10 @@ struct SkelfMain {
             store.reload()
             let on = store.skills.filter { $0.enabled }.count
             print("Skelf — \(store.skills.count) skills (\(on) enabled, \(store.skills.count - on) off)")
+            let width = store.skills.map(\.initiator.count).max() ?? 0
             for s in store.skills {
                 let mark = s.enabled ? "●" : "○"
-                print("\(mark) \(s.initiator.padding(toLength: 28, withPad: " ", startingAt: 0)) [\(s.category)]  \(s.source)")
+                print("\(mark) \(s.initiator.padding(toLength: width, withPad: " ", startingAt: 0)) [\(s.category)]  \(s.source)\(s.creator.map { "  by " + $0.name } ?? "")")
             }
             exit(0)
         }

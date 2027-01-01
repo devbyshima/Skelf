@@ -318,8 +318,7 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
     }
 
     private func skillMatches(_ s: Skill, _ q: String) -> Bool {
-        q.isEmpty || s.name.lowercased().contains(q) || s.description.lowercased().contains(q)
-            || s.category.lowercased().contains(q) || s.source.lowercased().contains(q)
+        q.isEmpty || s.matches(q)
     }
 
     private func buildEntries() {
@@ -374,11 +373,10 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
         let skills = here.filter { $0.enabled && skillMatches($0, q) }     // stored order; favoriting never reorders
         let off = here.filter { !$0.enabled && skillMatches($0, q) }
         var folderEntries: [GridEntry] = folders.map { .folder($0) }
-        // Pin the special Favorites folder first on the home grid (not while searching). Skip it
-        // when nothing is installed at all, so the home screen shows the "No Skills Installed"
-        // empty state instead of a lone, useless Favorites card.
-        if folderId == model.folders.rootId && q.isEmpty && !model.store.skills.isEmpty {
-            let favCount = model.store.skills.filter { model.favorites.isFavorite($0.id) }.count
+        // Pin the special Favorites folder first on the home grid (not while searching), once
+        // there's a favorite to put in it.
+        let favCount = model.store.skills.filter { model.favorites.isFavorite($0.id) }.count
+        if folderId == model.folders.rootId && q.isEmpty && favCount > 0 {
             folderEntries.insert(.favorites(favCount), at: 0)
         }
         var s: [(title: String, items: [GridEntry])] = []
