@@ -56,8 +56,13 @@ final class SkelfModel {
         return folders.rootId
     }
 
-    func openSkill(_ id: String) { if skill(id) != nil { path = [.skill(id)] } }
+    func openSkill(_ id: String) {
+        guard skill(id) != nil else { return }
+        isOnboarding = false
+        path = [.skill(id)]
+    }
     func enterFolder(_ id: String) {
+        isOnboarding = false
         if id == favoritesFolderId { path = [.folder(favoritesFolderId)]; return }
         guard folders.node(id) != nil else { return }
         path = folders.path(to: id).map { $0.id }.filter { $0 != folders.rootId }.map { Route.folder($0) }

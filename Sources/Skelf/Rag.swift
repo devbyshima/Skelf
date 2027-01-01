@@ -164,10 +164,11 @@ extension String {
                                        "without", "for", "from", "to", "in", "on", "as", "at", "by", "if", "even", "plus", "including",
                                        "especially", "such", "like", "never", "always", "best", "only", "just", "than", "because", "rather"]
 
-    /// Keeps the last two words of each line together, for text the system sets, such as an alert's.
+    /// Keeps the last two words of each sentence's line together, for text the system sets, such as an
+    /// alert's. A command or a path on a line of its own stays as it is: it may be copied.
     var withoutOrphans: String {
         components(separatedBy: "\n").map { line in
-            guard line.count > 40, let space = line.lastIndex(of: " ") else { return line }
+            guard line.count > 40, let end = line.last, ".?!:".contains(end), let space = line.lastIndex(of: " ") else { return line }
             return line.replacingCharacters(in: space...space, with: "\u{a0}")
         }.joined(separator: "\n")
     }

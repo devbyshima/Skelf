@@ -40,7 +40,10 @@ final class SkillFinder {
     /// True only when the on-device model can actually run a request right now AND the user
     /// hasn't switched the feature off. Every caller gates on this before doing AI work.
     var isAvailable: Bool {
-        guard AppSettings.shared.useAIFeatures else { return false }
+        AppSettings.shared.useAIFeatures && isSupported
+    }
+    /// Whether the model is there on this Mac, switched on in Skelf or not.
+    var isSupported: Bool {
         guard case .available = model.availability else { return false }
         return model.supportsLocale(.current)
     }
@@ -121,8 +124,8 @@ final class SkillFinder {
         var whenToUse: String
     }
 
-    /// The summary of a skill that has one already.
-    func knownSummary(for skill: Skill) -> SkillSummary? { summaryCache[skill.id] }
+    /// The summary of a skill that has one already, unless the feature is off.
+    func knownSummary(for skill: Skill) -> SkillSummary? { AppSettings.shared.useAIFeatures ? summaryCache[skill.id] : nil }
 
     /// A plain-English summary of a skill, generated once and cached. Returns nil when the
     /// model is unavailable or generation fails (the detail view then shows just the raw

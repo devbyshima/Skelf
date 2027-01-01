@@ -124,6 +124,7 @@ final class ArtStore {
         return cache
     }()
     private var failed: Set<String> = []
+    private var round = 0                                      // counted up when everything is forgotten
     private var waiters: [String: [(CGImage?) -> Void]] = [:]  // cards awaiting a picture that's on its way
     private let work: OperationQueue = {
         let queue = OperationQueue()
@@ -180,6 +181,7 @@ final class ArtStore {
 
     /// Forget every downloaded image (memory + disk) so the next view re-fetches it.
     func clearCache() {
+        round += 1
         ready.removeAllObjects(); failed.removeAll(); waiters.removeAll()
         if let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
             for f in files { try? FileManager.default.removeItem(at: f) }
@@ -224,8 +226,9 @@ final class ArtStore {
         guard waiters[id]?.count == 1 else { return }
         if isHere(id) { return prepare(id) }
         guard !failed.contains(id), let url = poolURL(for: id) else { return hand(nil, to: id) }
+        let round = round
         download(Self.sizedURLs(url), 0) { [weak self] data in
-            guard let self else { return }
+            guard let self, self.round == round else { return }
             guard let data, (try? data.write(to: self.diskURL(id))) != nil else {
                 self.failed.insert(id)
                 return self.hand(nil, to: id)
@@ -235,12 +238,18 @@ final class ArtStore {
     }
 
     private func prepare(_ id: String) {
-        let file = diskURL(id)
+        let file = diskURL(id), round = round
         work.addOperation { [weak self] in
             let picture = Self.cut(file)
             DispatchQueue.main.async {
-                if let picture { self?.ready.setObject(picture, forKey: id as NSString, cost: picture.bytesPerRow * picture.height) }
-                self?.hand(picture, to: id)
+                guard let self, self.round == round else { return }
+                if let picture {
+                    self.ready.setObject(picture, forKey: id as NSString, cost: picture.bytesPerRow * picture.height)
+                } else {
+                    try? FileManager.default.removeItem(at: file)    // damaged: the next launch gets it again
+                    self.failed.insert(id)
+                }
+                self.hand(picture, to: id)
             }
         }
     }
@@ -286,7 +295,7 @@ final class ArtStore {
     private func download(_ urls: [String], _ i: Int, _ done: @escaping (Data?) -> Void) {
         guard i < urls.count, let url = URL(string: urls[i]) else { done(nil); return }
         var req = URLRequest(url: url, timeoutInterval: 20)
-        req.setValue("Skelf/\(skelfShortVersion) (https://github.com/devbyshima/Skelf)", forHTTPHeaderField: "User-Agent")
+        req.setValue("Skelf/\(skelfShortVersion) (https://github.com/devbyshima/skelf)", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
             // Skip multi-hundred-MB masters, and whatever isn't a picture.
             let good = (resp as? HTTPURLResponse)?.statusCode == 200 && (data?.count ?? 0) < 12_000_000

@@ -119,7 +119,7 @@ final class SkillArtView: NSView {
 
     /// A one-shot diagonal highlight sweep across the card (when its art finishes loading).
     func shimmerOnce() {
-        guard bounds.width > 1, !AppSettings.shared.reduceMotion else { return }
+        guard bounds.width > 1, !AppSettings.shared.isCalm else { return }
         let band = CAGradientLayer()
         let w = bounds.width * 0.55
         band.frame = CGRect(x: 0, y: -bounds.height * 0.25, width: w, height: bounds.height * 1.5)
@@ -139,7 +139,7 @@ final class SkillArtView: NSView {
 
     /// Gently zoom only the artwork (not the glass on it) — a parallax lift on card hover.
     func setHoverZoom(_ on: Bool) {
-        guard !AppSettings.shared.reduceMotion else { return }
+        guard !AppSettings.shared.isCalm else { return }
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.28
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -658,7 +658,7 @@ class CardGridItem: NSCollectionViewItem {
         guard let l = view.layer else { return }
         l.zPosition = hovering ? 1 : 0
         NSAnimationContext.runAnimationGroup { ctx in
-            let springBack = !hovering && !AppSettings.shared.reduceMotion   // settle with a gentle overshoot on hover-out
+            let springBack = !hovering && !AppSettings.shared.isCalm   // settle with a gentle overshoot on hover-out
             ctx.duration = springBack ? 0.3 : 0.2
             ctx.timingFunction = springBack
                 ? CAMediaTimingFunction(controlPoints: 0.34, 1.56, 0.64, 1)
@@ -813,7 +813,7 @@ final class SkillGridItem: CardGridItem {
         // The click pop (squash + spring back) is handled by AnimatedButton.sendAction.
         setCopyTitle("Copied")
         // A brief grey wash confirms the copy, then settles back.
-        if !AppSettings.shared.reduceMotion, let l = copyButton.layer {
+        if !AppSettings.shared.isCalm, let l = copyButton.layer {
             let flash = CABasicAnimation(keyPath: "backgroundColor")
             flash.fromValue = NSColor(white: art.lightAtFoot ? 0.45 : 0.72, alpha: 1).cgColor
             flash.toValue = l.backgroundColor
@@ -826,7 +826,7 @@ final class SkillGridItem: CardGridItem {
 
     // A quick expanding ring when a skill is favorited (secondary action / follow-through).
     private func favoriteBurst() {
-        guard !AppSettings.shared.reduceMotion, let host = favCircle.layer else { return }
+        guard !AppSettings.shared.isCalm, let host = favCircle.layer else { return }
         let ring = CAShapeLayer()
         ring.frame = favCircle.bounds
         let r: CGFloat = 11

@@ -69,7 +69,8 @@ enum Reflow {
     /// The card moves along with its old row until it has faded, and from then on with its new one.
     private static func wrap(_ layer: CALayer, _ size: CGFloat, from: CGPoint, towards: CGPoint, comingFrom start: CGPoint) {
         let leaving = 0.11, appearing = 0.16, all = 0.64, steps = 96, speed = 2 * .pi / moving
-        let light = CGFloat(layer.presentation()?.opacity ?? 1)       // it may be on its way already
+        let own = CGFloat(layer.opacity)                     // less for a skill that's off
+        let light = CGFloat(layer.presentation()?.opacity ?? layer.opacity)     // it may be on its way already
         var places: [NSValue] = [], sizes: [CGFloat] = [], lights: [CGFloat] = []
         for step in 0...steps {
             let time = all * Double(step) / Double(steps)
@@ -80,7 +81,7 @@ enum Reflow {
                 lights.append(light * (1 - time / leaving))
             } else {
                 places.append(NSValue(point: CGPoint(x: start.x * left, y: start.y * left)))
-                lights.append(min(1, (time - leaving) / appearing))
+                lights.append(own * min(1, (time - leaving) / appearing))
             }
         }
         let together = CAAnimationGroup()

@@ -124,7 +124,7 @@ struct Isometric: View {
     @Environment(\.colorScheme) private var look
     @Environment(\.accessibilityReduceMotion) private var systemCalm
 
-    private var calm: Bool { systemCalm || AppSettings.shared.reduceMotion }
+    private var calm: Bool { systemCalm || AppSettings.shared.isCalm }
 
     var body: some View {
         let scale = width / Scenery.room.width, reach = scene.reach

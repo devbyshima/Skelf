@@ -385,7 +385,7 @@ final class SkillDetailView: NSView {
     // A gentle staggered entrance when a skill opens: banner, then the left column, then the
     // sidebar cascade up and fade in (ease-out, ≤ 340ms; matches the grid's open transition).
     private func animateContentIn() {
-        guard !AppSettings.shared.reduceMotion else { return }
+        guard !AppSettings.shared.isCalm else { return }
         let cols: [(NSView?, TimeInterval)] = [(banner, 0), (leftColumn, 0.05), (sideColumn, 0.11)]
         for (v, delay) in cols {
             guard let l = v?.layer else { continue }
@@ -413,7 +413,7 @@ final class SkillDetailView: NSView {
     private var paintingPanel: NSPanel?
     private func bannerClicked() {
         // The banner ripple was just kicked off by the tap; let it play, then a ~½s beat, then open.
-        let delay = AppSettings.shared.reduceMotion ? 0.0 : 1.12
+        let delay = AppSettings.shared.isCalm ? 0.0 : 1.12
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.openPainting() }
     }
     private func openPainting() {
