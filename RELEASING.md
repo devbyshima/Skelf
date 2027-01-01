@@ -286,7 +286,7 @@ auto-update is disabled — intentional.
 
 - **Builds are unsigned** (ad-hoc, no Developer ID, not notarized), so a downloaded DMG needs the
   System Settings ▸ Privacy & Security approval dance. This is the single biggest thing standing
-  between Skelf and a clean install; see [`docs/RELEASE_READINESS.md`](docs/RELEASE_READINESS.md).
+  between Skelf and a clean install; it needs a paid developer team.
 - `scripts/make-dmg.sh` lays out the DMG window with Finder/AppleScript, which can be flaky on a
   headless runner. If a release build fails there, build the DMG locally and upload it by hand.
 - The updater only sees releases that carry a `Skelf.dmg` asset, so a release published without
