@@ -120,7 +120,26 @@ final class RagTextView: NSTextView {
     }
 }
 
+extension NSMutableAttributedString {
+    /// Straight quotes as the ones a typeface has for before and after, outside of code.
+    func setQuotes() {
+        for (at, one) in string.utf16.enumerated() where one == 0x22 || one == 0x27 {
+            guard attribute(.backgroundColor, at: at, effectiveRange: nil) == nil else { continue }
+            let before = at == 0 ? nil : Character((string as NSString).substring(with: NSRange(location: at - 1, length: 1)))
+            let opens = before.map { $0.isWhitespace || "([{/\u{201c}\u{2018}".contains($0) } ?? true
+            let quote = one == 0x22 ? (opens ? "\u{201c}" : "\u{201d}") : (opens ? "\u{2018}" : "\u{2019}")
+            replaceCharacters(in: NSRange(location: at, length: 1), with: quote)
+        }
+    }
+}
+
 extension String {
+    var withQuotes: String {
+        let text = NSMutableAttributedString(string: self)
+        text.setQuotes()
+        return text.string
+    }
+
     /// Skelf writes no em dashes, and shows other people's texts without them too: a dash becomes a
     /// colon, or a comma where a colon wouldn't read.
     var withoutDashes: String {

@@ -486,7 +486,7 @@ final class SkillDetailView: NSView {
         if let f = when.first { when = f.lowercased() + when.dropFirst() }
         // It may also answer in half a sentence, and "Best for you need a plan" isn't one.
         let clause = ["you ", "you're ", "your ", "someone ", "it "].contains { when.hasPrefix($0) }
-        return (when.isEmpty ? what + "." : "\(what). Best \(clause ? "when" : "for") \(when).").withoutDashes
+        return (when.isEmpty ? what + "." : "\(what). Best \(clause ? "when" : "for") \(when).").withoutDashes.withQuotes
     }
 
     // A themed gradient stand-in when a skill's space image hasn't been cached yet.

@@ -81,7 +81,9 @@ private func mdInline(_ s: String, base: NSFont, color: NSColor) -> NSAttributed
                    let ur = matched.range(of: #"\(([^)\s]+)"#, options: .regularExpression) {
                     let text = matched[tr].dropFirst().dropLast()
                     let url = matched[ur].dropFirst()
-                    emit(String(text), base, .linkColor, link: String(url))
+                    let isCode = text.hasPrefix("`") && text.hasSuffix("`") && text.count > 2
+                    let font = isCode ? NSFont.monospacedSystemFont(ofSize: base.pointSize - 0.5, weight: .regular) : base
+                    emit(isCode ? String(text.dropFirst().dropLast()) : String(text), font, .linkColor, link: String(url), code: isCode)
                     i += matched.count; continue
                 }
             }
@@ -89,6 +91,7 @@ private func mdInline(_ s: String, base: NSFont, color: NSColor) -> NSAttributed
         emit(String(c), base, color)
         i += 1
     }
+    out.setQuotes()
     return out
 }
 
