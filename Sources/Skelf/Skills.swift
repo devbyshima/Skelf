@@ -250,11 +250,13 @@ final class SkillStore {
     static func watchPaths() -> [String] {
         let bases = configBases()
         let roots = discoverRoots()
-        return roots.flatMap { [$0.installed.path] + ($0.enabled.map { [$0.path] } ?? []) }
-            + Set(roots.compactMap(\.project)).flatMap(ClaudeSettings.files(ofProject:)).map(\.path)
-            + bases.flatMap { PluginScanner.recordFiles(under: $0) }.map(\.path)
-            + ClaudeSkillScanner.recordFiles(configBases: bases).map(\.path)
-            + bases.flatMap { PluginScanner.installed(under: $0) }.flatMap(\.skillDirs).map(\.path)
+        // Added up one at a time: as a single sum, older Swift compilers give up on it.
+        var paths: [URL] = roots.flatMap { [$0.installed, $0.enabled].compactMap { $0 } }
+        paths += Set(roots.compactMap(\.project)).flatMap(ClaudeSettings.files(ofProject:))
+        paths += bases.flatMap { PluginScanner.recordFiles(under: $0) }
+        paths += ClaudeSkillScanner.recordFiles(configBases: bases)
+        paths += bases.flatMap { PluginScanner.installed(under: $0) }.flatMap(\.skillDirs)
+        return paths.map(\.path)
     }
 
     func reload() {
