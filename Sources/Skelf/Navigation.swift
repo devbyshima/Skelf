@@ -316,11 +316,11 @@ struct SkillDetailScreen: View {
                         Image(systemName: fav ? "star.fill" : "star")
                     }
                     .help(fav ? "Unfavorite" : "Favorite")
-                    if let skill = model.skill(skillId), skill.removal != nil {
+                    if let skill = model.skill(skillId), let removal = skill.removal {
                         Button { model.deleteSkill(skill) } label: {
-                            Image(systemName: "trash")
+                            Image(systemName: "trash").accessibilityLabel(removal.title)
                         }
-                        .help("Delete Skill")
+                        .help(removal.title)
                     }
                 }
             }

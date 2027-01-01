@@ -37,7 +37,8 @@ production. `## [Unreleased]` is what's on the branch but not yet tagged. See
 
 - **Delete a skill** from its page or its card's ⋯ menu. The skill, its copies and the links to it go
   to the Trash, and its entries leave the installer's records and Claude Code's settings. For a
-  plugin's skill, Skelf offers to uninstall the plugin. What comes with Claude can't be deleted.
+  plugin's skill, Skelf offers to uninstall the plugin; one that's also installed elsewhere, for
+  another project say, stays there, and the question says so. What comes with Claude can't be deleted.
 
 ### Changed
 

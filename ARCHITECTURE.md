@@ -32,7 +32,7 @@ It is one SwiftPM executable target, split into focused files under `Sources/Ske
 
 #### [Sources/Skelf/Removal.swift](Sources/Skelf/Removal.swift)
 
-`SkillRemover`: asks, then moves a skill's copies and links to the Trash and takes its entries out of the JSON files that name it (`JSONText`, which leaves every other byte alone), or uninstalls its plugin with `claude plugin uninstall`. `SkillRemoval` says which of the two a skill needs; nil means it can't be deleted.
+`SkillRemover`: asks, then moves a skill's copies and links to the Trash and takes its entries out of the JSON files that name it (`JSONText`, which leaves every other byte alone), or uninstalls its plugin with `claude plugin uninstall`. That takes away one install: a plugin can have one for the user and one per project, so the question names the ones that stay, and its skills are forgotten only when none do. `SkillRemoval` says which of the two a skill needs; nil means it can't be deleted.
 
 #### [Sources/Skelf/ClaudeSkills.swift](Sources/Skelf/ClaudeSkills.swift)
 

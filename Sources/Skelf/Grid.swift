@@ -523,9 +523,9 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
                 self.model.folders.moveSkill(skill.id, from: self.folderId, to: self.model.folders.rootId)
             })
         }
-        if skill.removal != nil {
+        if let removal = skill.removal {
             menu.addItem(.separator())
-            menu.addItem(simpleItem("Delete Skill…") { [weak self] in self?.model.deleteSkill(skill) })
+            menu.addItem(simpleItem(removal.title + "…") { [weak self] in self?.model.deleteSkill(skill) })
         }
         return menu
     }
@@ -565,7 +565,13 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
         if count > 0 {
             let a = NSAlert()
             a.messageText = "Delete “\(n.name)”?"
-            a.informativeText = "Its \(count) item\(count == 1 ? "" : "s") move back to the parent. Your skills aren't uninstalled — this only changes how they're organized here."
+            let items = [(n.skills.count, "skill"), (n.folders.count, "folder")].filter { $0.0 > 0 }
+                .map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }.joined(separator: " and ")
+            a.informativeText = "Its \(items) \(count == 1 ? "moves" : "move") to “\(model.folderName(n.parent ?? model.folders.rootId))”. No skills are deleted."
+                // autoCategorize runs on every reload, and groups what sits at the top level again.
+                + ((n.parent == model.folders.rootId ? n.autoCreator : nil).map {
+                    "\n\nSkelf groups skills by creator, so a “\($0)” folder comes back the next time it loads your skills."
+                } ?? "")
             a.addButton(withTitle: "Delete Folder")
             a.addButton(withTitle: "Cancel")
             if a.runModal() != .alertFirstButtonReturn { return }

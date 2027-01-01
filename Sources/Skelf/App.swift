@@ -298,13 +298,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let a = NSAlert()
         a.messageText = "Skelf Help"
         a.informativeText = """
-        Browse your installed Claude Code skills as a grid of painting-covered cards.
-
-        • Click a card to open its details, then Copy to put its /slash-command on the clipboard.
-        • Click a card's ★ to favorite it — favorites pin to the top and to the menu bar.
-        • Folders group skills by creator automatically; make your own with File ▸ New Folder.
-        • Press \(GlobalHotKey.displayString) anywhere to open the menu-bar popover.
-        • Tune behavior in Settings (⌘,) — Launch at Login, Menu Bar Only, theme, and more.
+        • Copy on a card puts the skill’s slash command on the clipboard. Click the card to read the skill.
+        • Click a card’s ★ to add the skill to Favorites, which also shows in the menu bar.
+        • Creators with two or more skills get a folder. Make your own with File ▸ New Folder.
+        • To delete a skill, use its ⋯ menu or the trash button on its page.
+        • Press \(GlobalHotKey.displayString) in any app to open Skelf from the menu bar. You can turn this off in Settings (⌘,).
         """
         a.addButton(withTitle: "OK")
         a.runModal()
