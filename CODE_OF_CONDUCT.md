@@ -43,7 +43,9 @@ is officially representing the community in public spaces.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the
-project maintainer at **fulltimestudio29@gmail.com**. All complaints will be reviewed and
+project maintainer, [@devbyshima](https://github.com/devbyshima), with GitHub's
+[report a vulnerability](https://github.com/devbyshima/Skelf/security/advisories/new) form, which only the
+maintainer can read. All complaints will be reviewed and
 investigated promptly and fairly.
 
 ## Attribution

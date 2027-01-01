@@ -6,7 +6,7 @@
 
 Skelf is a native macOS menu-bar app for browsing the Claude Code skills installed on a Mac. It reads every `SKILL.md` it can find straight from disk, lays the skills out as a grid of image-backed cards grouped into a folder per creator, renders a skill's `SKILL.md` on its own page, and copies its slash command (`/<skill>`) to paste into a session. It lives in the menu bar (⌥⌘S from anywhere) or as a regular window, and updates itself from GitHub Releases.
 
-It is one SwiftPM executable target, split into focused files under `Sources/Skelf/`. A SwiftUI `NavigationStack` shell with Liquid Glass toolbars hosts AppKit views for the grid and the detail page, and the menu-bar popover is AppKit. `SkillStore` is the one source of skills, reloaded by `SkillWatcher` as files change; `Favorites` and `FolderStore` keep the person's own organization in `UserDefaults`. The network is used only for NASA artwork, creators' GitHub avatars and update checks.
+It is one SwiftPM executable target, split into focused files under `Sources/Skelf/`. A SwiftUI `NavigationStack` shell with Liquid Glass toolbars hosts AppKit views for the grid and the detail page, and the menu-bar popover is AppKit. Everything is drawn in black, white and the greys between them (`Theme.swift`); only the pictures have colors. `SkillStore` is the one source of skills, reloaded by `SkillWatcher` as files change; `Favorites` and `FolderStore` keep the person's own organization in `UserDefaults`. The network is used only for NASA artwork, creators' GitHub avatars and update checks.
 
 ## What Skelf is NOT
 
@@ -21,6 +21,10 @@ It is one SwiftPM executable target, split into focused files under `Sources/Ske
 #### [Sources/Skelf/Skills.swift](Sources/Skelf/Skills.swift)
 
 `Skill` (its source, category, whether it is enabled, and `initiator`, the slash command), `SkillStore` (`discoverRoots()`: the installer layout, every Claude config base, and a bounded scan of code folders; `withoutDoubles`, which shows the same skill once; `parseFrontmatter`), `SkillWatcher` (FSEvents), `Favorites`, and `FolderStore` (the folder tree, a folder per creator through `autoCategorize`, and the folders shown in the menu bar).
+
+#### [Sources/Skelf/SkillPlaces.swift](Sources/Skelf/SkillPlaces.swift)
+
+`SkillPlaces`: how many skills were found and where (yours, projects, plugins, from Claude), the search of the home folder for projects kept elsewhere, and the folders a person added. `PlacesList` shows it in the onboarding and in Settings.
 
 #### [Sources/Skelf/Plugins.swift](Sources/Skelf/Plugins.swift)
 
@@ -44,13 +48,29 @@ It is one SwiftPM executable target, split into focused files under `Sources/Ske
 
 #### [Sources/Skelf/Art.swift](Sources/Skelf/Art.swift)
 
-`ArtStore` (each skill's NASA image, drawn from the bundled pool and cached on disk, with a generated fallback), `AvatarStore` (creators' GitHub avatars) and `GitHubVerifier` (checks that a skill's GitHub page exists).
+`ArtStore` (each skill's NASA image, drawn from the bundled pool, kept on disk in the sizes it's shown in, with a generated fallback), `AvatarStore` (creators' GitHub avatars) and `GitHubVerifier` (checks that a skill's GitHub page exists).
 
 ### The Shell [SWIFTUI]
 
 #### [Sources/Skelf/Navigation.swift](Sources/Skelf/Navigation.swift)
 
-`SkelfModel` (the observable model: the navigation path of `Route`s and the clipboard for cut and paste), `SkelfRootView`, `FolderScreen` and `SkillDetailScreen`, the representables that host the AppKit views (`GridRepresentable`, `DetailRepresentable`), and Settings (`SettingsPane`, `SettingsTabController`).
+`SkelfModel` (the observable model: the navigation path of `Route`s and the clipboard for cut and paste), `SkelfRootView`, `FolderScreen` and `SkillDetailScreen`, the top bar and its search, and the representables that host the AppKit views (`GridRepresentable`, `DetailRepresentable`).
+
+#### [Sources/Skelf/Theme.swift](Sources/Skelf/Theme.swift)
+
+`Theme`: the colors, the typeface (Space Grotesk, `NSFont.skelf` and `Font.skelf`) and `Animation.flow`, which is nil with Reduce Motion. `Icon.swift` lists the icons, two-tone ones from Keyline; `Rag.swift` breaks texts into lines of about the same length and takes dashes out of them.
+
+#### [Sources/Skelf/SettingsView.swift](Sources/Skelf/SettingsView.swift)
+
+The Settings window: `SettingsPane` (General, Skills, Appearance, Updates) in a sidebar and rows of an icon, a name and a control.
+
+#### [Sources/Skelf/Onboarding.swift](Sources/Skelf/Onboarding.swift)
+
+The five steps a new user sees before the grid, over one isometric world built in SceneKit (`OnboardingScene.swift`), where things travel from step to step on springs. Help ▸ Welcome to Skelf shows it again.
+
+#### [Sources/Skelf/EmptyState.swift](Sources/Skelf/EmptyState.swift)
+
+`EmptyState`: a picture, a title and one line, wherever there is nothing to list. The pictures are in `Isometric.swift`, which paints what `Resources/iso.js` works out for each moment.
 
 #### [Sources/Skelf/UpdateWindow.swift](Sources/Skelf/UpdateWindow.swift)
 
@@ -64,23 +84,23 @@ The update window: `UpdateModel`, `UpdateView` (with the release notes) and `Upd
 
 #### [Sources/Skelf/Grid.swift](Sources/Skelf/Grid.swift)
 
-`GridViewController` over a `GridCollectionView` with `CardFlowLayout` and `SectionHeaderView`, and the window's search. The cards themselves are in `Cards.swift` (`SkillGridItem`, `FolderGridItem`, `SkillArtView`, `GlassCircleButton`), with `GridEmptyState` (`EmptyState.swift`).
+`GridViewController` over a `GridCollectionView` with `CardFlowLayout` and `SectionHeaderView`, and the window's search. The cards themselves are in `Cards.swift` (`SkillGridItem`, `FolderGridItem`, `SkillArtView`, `GlassCircleButton`). `Arrival.swift` brings them in after the onboarding, as one page that turns to face the window, and `Reflow.swift` moves them while the window is resized.
 
 #### [Sources/Skelf/Detail.swift](Sources/Skelf/Detail.swift)
 
-`SkillDetailView`: the artwork banner, the rendered `SKILL.md` and the sidebar (Source, Slash command, Details, Actions). `Markdown.swift` renders GitHub-style Markdown (`splitFrontmatter`, `renderGitHubMarkdown`); `RippleBanner.swift` (`RippleBannerView`) and `ArtworkPopup.swift` (`ArtworkPopupView`) ripple the artwork with the Metal shader in `Shaders.metal`.
+`SkillDetailView`: the artwork banner with the skill's name, the rendered `SKILL.md` without its title, and the sidebar, with Apple Intelligence's explanation (`Insight.swift`), the creator, the slash command and the details. `Markdown.swift` renders GitHub-style Markdown (`splitFrontmatter`, `renderGitHubMarkdown`); `RippleBanner.swift` (`RippleBannerView`) and `ArtworkPopup.swift` (`ArtworkPopupView`) ripple the artwork with the Metal shader in `Shaders.metal`.
 
 #### [Sources/Skelf/MenuBar.swift](Sources/Skelf/MenuBar.swift)
 
-The menu-bar popover: `PopoverListController` (favorites and menu-bar folders as cards, and the same search), `ToastWindow` and `PaintingPanel`.
+The menu-bar popover: `PopoverListController` (favorites and menu-bar folders, and the same search), its top line `MenuHeadView`, `ToastWindow` and `PaintingPanel`.
 
 #### [Sources/Skelf/AppSupport.swift](Sources/Skelf/AppSupport.swift)
 
-The shared pieces: `Palette`, `Sound`, `AppAppearance`, `GlobalHotKey` (⌥⌘S) and `AppSettings`, the settings kept in `UserDefaults`.
+The shared pieces: `Palette` (a folder's or a skill's own gradient), `Sound`, `AppAppearance`, `GlobalHotKey` (⌥⌘S) and `AppSettings`, the settings kept in `UserDefaults`.
 
 #### [Sources/Skelf/Resources](Sources/Skelf/Resources)
 
-Runtime resources, loaded through `skelfResourceBundle`: `art-map.json` (the pool of NASA image URLs), `skelf-menubar.pdf` (the menu-bar template icon) and `skelf.svg`, its source.
+Runtime resources, loaded through `skelfResourceBundle`: `art-map.json` (the pool of NASA image URLs), `iso.js` and `Empty/` (the empty pages' pictures), `Icons/`, `Fonts/`, `skelf-menubar.pdf` (the menu-bar template icon) and `skelf.svg`, its source.
 
 ### Updates and Channels [SWIFT]
 
@@ -105,7 +125,7 @@ Runtime resources, loaded through `skelfResourceBundle`: `art-map.json` (the poo
 
 ## Tooling
 
-`build.sh` compiles `Sources/Skelf/*.swift` with `swiftc` into an ad-hoc-signed `Skelf.app`, writes its `Info.plist` (version, build number and channel), compiles `Shaders.metal` into `default.metallib`, and copies the icon from `Resources/` (`Skelf.icns`, with `AppIcon/` as its source). `swift build` or Xcode (`open Package.swift`) work for development. `scripts/make-dmg.sh` packages a drag-to-Applications `Skelf.dmg` over `scripts/dmg-background.png`, and `scripts/make-menubar-pdf.swift` regenerates the menu-bar icon from `skelf.svg`. SwiftLint runs with the lenient `.swiftlint.yml`.
+`build.sh` compiles `Sources/Skelf/*.swift` with `swiftc` into an ad-hoc-signed `Skelf.app`, writes its `Info.plist` (version, build number and channel), compiles `Shaders.metal` into `default.metallib`, and compiles the icon from `Resources/Skelf.icon` (`Skelf.icns` is the fallback without Xcode). `swift build` or Xcode (`open Package.swift`) work for development. `scripts/make-dmg.sh` packages a drag-to-Applications `Skelf.dmg` over `scripts/dmg-background.jpg`. Three scripts redraw the icons: `make-icons.sh` the app's from `Skelf.icon`, `make-ui-icons.swift` the ones in the app from `scripts/keyline-icons`, and `make-menubar-pdf.swift` the menu-bar one from `skelf.svg`. SwiftLint runs with the lenient `.swiftlint.yml`.
 
 # Workflows
 
@@ -148,4 +168,4 @@ Things the code relies on that are easy to break:
 
 ## License
 
-Skelf is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Versions up to 1.5.3 remain under MIT. The Skelf name and icon are not covered by the license.
+Skelf is open source under the [GNU General Public License v3.0](LICENSE). Versions up to 1.5.3 remain under MIT, and the 1.6.0 betas under AGPL-3.0. The Skelf name and icon are not covered by the license.

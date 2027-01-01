@@ -30,23 +30,28 @@ The app is one SwiftPM target split into focused files under `Sources/Skelf/`:
 
 | File | Contents |
 |------|----------|
-| `Skills.swift` | skill model, on-disk store, FSEvents watcher, favorites, folder tree |
-| `AppSupport.swift` | palette, animation, sounds, appearance, global hot-key, settings |
-| `Art.swift` | GitHub verification, avatar + painting fetching/caching |
-| `Cards.swift` | grid item views (art view, cards, glass controls) |
-| `Markdown.swift` | fonts, frontmatter, GitHub-style markdown rendering |
-| `Detail.swift` | two-column skill detail view + menu helpers |
-| `Grid.swift` | collection view, adaptive flow layout, grid controller |
-| `Navigation.swift` | SwiftUI shell, observable model, Settings, representables |
-| `MenuBar.swift` | menu-bar popover, toast, painting panel, controls |
-| `HoverTip.swift` | shared Liquid Glass hover tip shown over skill cards |
-| `App.swift` | AppDelegate, status item, menus, `@main` entry |
-| `Updater.swift` | built-in auto-update (GitHub Releases check, SHA-256 verify, in-place install) |
-| `Bundle+Skelf.swift` | resource-bundle resolver (`Bundle.module` vs `Bundle.main`) |
+| `App.swift` | `@main` entry, AppDelegate, status item, menus, command-line modes |
+| `Navigation.swift` | SwiftUI shell, observable model, top bar and search, representables |
+| `Theme.swift`, `Icon.swift`, `Rag.swift` | colors and typeface, icons, how text is broken into lines |
+| `Skills.swift`, `Plugins.swift`, `ClaudeSkills.swift`, `Origins.swift` | where skills are found and who made them, FSEvents watcher, favorites, folder tree |
+| `SkillPlaces.swift` | counts by place, the search of the home folder, added folders |
+| `Grid.swift`, `Cards.swift` | collection view, flow layout, the cards |
+| `Arrival.swift`, `Reflow.swift` | how the cards come in after the onboarding, and how they move while the window is resized |
+| `Detail.swift`, `Insight.swift`, `Markdown.swift` | a skill's page, Apple Intelligence's card on it, GitHub-style Markdown |
+| `RippleBanner.swift`, `ArtworkPopup.swift`, `Shaders.metal` | the picture on a skill's page and its ripple |
+| `MenuBar.swift` | the menu, toast, painting panel |
+| `EmptyState.swift`, `Isometric.swift` | empty pages and their moving pictures |
+| `Onboarding.swift`, `OnboardingScene.swift` | the five steps for new users, and the SceneKit world behind them |
+| `SettingsView.swift`, `AppSupport.swift` | the Settings window; settings, sounds, appearance, global hot key |
+| `SkillFinder.swift`, `Removal.swift` | on-device AI search and explanations; deleting a skill |
+| `Art.swift` | NASA pictures and avatars: download, sizes, cache |
+| `Updater.swift`, `UpdateWindow.swift` | update check, SHA-256 verify, install in place; its window |
+| `Bundle+Skelf.swift`, `FeatureFlags.swift` | resource bundle and version; unfinished features |
 
-Runtime resources (`art-map.json`, `skelf.svg`) live in `Sources/Skelf/Resources/` and are
-loaded via `skelfResourceBundle` so both SwiftPM (`Bundle.module`) and `build.sh`
-(`Bundle.main`) work. App-packaging assets (`Skelf.icns`, `AppIcon/`) stay in `Resources/`.
+Runtime resources live in `Sources/Skelf/Resources/`: `art-map.json` (the NASA pictures), `iso.js` (how the
+empty pages' pictures move), `Empty/`, `Icons/`, `Fonts/`, and the menu-bar icon. They load through
+`skelfResourceBundle`, so both SwiftPM (`Bundle.module`) and `build.sh` (`Bundle.main`) find them. App-packaging
+assets (`Skelf.icon`, `Skelf.icns`, `AppIcon/`) stay in `Resources/`.
 
 ## Branches
 
@@ -76,7 +81,7 @@ If a feature isn't finished but you'd like it on main anyway, put it behind a fe
 (`Sources/Skelf/FeatureFlags.swift`) so it ships dark. Flags are temporary: delete the flag and
 its branches when the feature goes out.
 
-The whole flow — cutting a release, running a beta, promoting, hotfixes — is written out with
+The whole flow (cutting a release, running a beta, promoting, hotfixes) is written out with
 commands in [RELEASING.md](RELEASING.md).
 
 ## Before you open a PR
@@ -91,3 +96,8 @@ commands in [RELEASING.md](RELEASING.md).
 ## Reporting bugs / requesting features
 
 Open an issue using the templates. Include your macOS version and steps to reproduce.
+
+## License
+
+By contributing, you agree that your work is licensed under the [GNU General Public License v3.0](LICENSE),
+like the rest of Skelf.
