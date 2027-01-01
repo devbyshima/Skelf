@@ -9,7 +9,7 @@ security fixes.
 
 Please report security issues **privately**, not as a public issue.
 
-Use GitHub's [private vulnerability reporting](https://github.com/devbyshima/Skelf/security/advisories/new)
+Use GitHub's [private vulnerability reporting](https://github.com/devbyshima/skelf/security/advisories/new)
 (the repo's **Security ▸ Report a vulnerability** button).
 
 Include steps to reproduce and the affected version (`Skelf --version`). Expect an initial
