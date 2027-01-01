@@ -1,6 +1,6 @@
-// The "Update Available" window — the app icon, the new version, the release's rendered notes,
-// and Install & Relaunch / Later / Skip. Once installing, the same window shows the download /
-// verify / install / relaunch progress in place. Replaces the old NSAlert prompt + floating HUD.
+// The update window: the app's icon and the new version, a row for each thing the release did, and
+// Skip / Later / Install. Once installing, the buttons turn into the progress (download, verify,
+// install, relaunch).
 
 import SwiftUI
 import AppKit
@@ -24,183 +24,274 @@ import AppKit
     }
 
     var phase: Phase = .available
-    let currentVersion: String
     let newVersion: String
-    let notes: String
+    let changes: [ReleaseChange]
 
     var onInstall: () -> Void = {}
     var onSkip: () -> Void = {}
     var onLater: () -> Void = {}
     var onOpenPage: () -> Void = {}
 
-    init(currentVersion: String, newVersion: String, notes: String) {
-        self.currentVersion = currentVersion
+    init(newVersion: String, notes: String) {
         self.newVersion = newVersion
-        self.notes = notes
+        changes = ReleaseChange.all(in: notes)
+    }
+}
+
+// MARK: - What the release did
+
+/// One change out of the release's notes, short enough for one row. The whole of it is on GitHub.
+struct ReleaseChange: Identifiable {
+    let id: Int
+    let section: String
+    let text: String
+
+    var icon: Icon {
+        switch section.lowercased() {
+        case "added": return .added
+        case "removed", "deprecated": return .removed
+        case "fixed": return .done
+        case "security": return .shield
+        default: return .refresh
+        }
+    }
+
+    /// Every item of the notes (CHANGELOG.md's own form), under the heading it stands below.
+    static func all(in notes: String) -> [ReleaseChange] {
+        var changes: [ReleaseChange] = []
+        var section = "Changed", item: [String] = []
+        func close() {
+            let line = headline(item.joined(separator: " "))
+            if !line.isEmpty { changes.append(ReleaseChange(id: changes.count, section: section, text: line)) }
+            item = []
+        }
+        for raw in notes.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#") {
+                close()
+                section = line.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+            } else if raw.hasPrefix("- ") || raw.hasPrefix("* ") {
+                close()
+                item = [String(raw.dropFirst(2))]
+            } else if line.isEmpty || line.hasPrefix("- ") || line.hasPrefix("* ") {
+                close()                                     // what follows only explains the item
+            } else if !item.isEmpty {
+                item.append(line)
+            }
+        }
+        close()
+        return changes
+    }
+
+    /// What an item opens with in bold, or else its first sentence up to a dash or a colon, without
+    /// the markup.
+    private static func headline(_ item: String) -> String {
+        var lead = item
+        if item.hasPrefix("**"), let end = item.dropFirst(2).range(of: "**") {
+            lead = String(item.dropFirst(2)[..<end.lowerBound])
+        }
+        let plain = (try? AttributedString(markdown: lead)).map { String($0.characters) } ?? lead
+        var first = plain
+        plain.enumerateSubstrings(in: plain.startIndex..., options: .bySentences) { sentence, _, _, stop in
+            first = sentence ?? plain
+            stop = true
+        }
+        for mark in [" \u{2014} ", ": "] { first = first.components(separatedBy: mark)[0] }
+        return first.withoutDashes.trimmingCharacters(in: CharacterSet(charactersIn: ".: "))
     }
 }
 
 // MARK: - The window's SwiftUI content
 
+/// The icon and the version, a row for each change, three buttons. As tall as its rows, and past a
+/// handful of them the rows scroll.
 struct UpdateView: View {
     @Bindable var model: UpdateModel
 
+    private static let width: CGFloat = 400, side: CGFloat = 18, gap: CGFloat = 8
+    private static let button = (width - 2 * side - 2 * gap) / 3
+    private static let wideButton = (width - 2 * side - gap) / 2
+
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 16) {
             header
-            Divider().opacity(0.6)
-            notesSection
-            Divider().opacity(0.6)
+            if case .failed(let message) = model.phase {
+                Text(message.withoutOrphans)
+                    .font(.skelf(13))
+                    .foregroundStyle(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !model.changes.isEmpty {
+                changes
+            }
             footer
         }
-        .frame(width: 460, height: 560)
-        .background(.background)
+        .padding(EdgeInsets(top: 36, leading: Self.side, bottom: Self.side, trailing: Self.side))
+        .frame(width: Self.width)
+        .background(Color.page)
     }
 
-    // App icon + headline + "new · you have current".
     private var header: some View {
-        VStack(spacing: 9) {
+        HStack(spacing: 12) {
             Image(nsImage: NSApp.applicationIconImage ?? NSImage())
                 .resizable()
-                .frame(width: 72, height: 72)
-                .shadow(color: .black.opacity(0.22), radius: 6, y: 3)
-            Text("Update Available")
-                .font(.title2).fontWeight(.semibold)
-            Text("Skelf \(model.newVersion)  ·  you have \(model.currentVersion)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .frame(width: 52, height: 52)
+                .padding(-4)                                // the icon's own margin
+                .accessibilityHidden(true)
+            Text("Skelf \(model.newVersion)")
+                .font(.skelf(20, .bold))
+                .foregroundStyle(Color.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Button { model.onOpenPage() } label: {
+                HStack(spacing: 6) {
+                    Text("Release Notes")
+                    Image(icon: .external)
+                }
+            }
+            .buttonStyle(.plain)
+            .font(.skelf(13))
+            .foregroundStyle(Color.quiet)
+            .frame(height: 30)
+            .contentShape(.rect)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 28)
-        .padding(.bottom, 18)
     }
 
-    // "WHAT'S NEW" + the release notes, rendered with the app's GitHub-markdown styling.
-    private var notesSection: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text("WHAT’S NEW")
-                .font(.caption2).fontWeight(.semibold)
-                .tracking(0.7)
-                .foregroundStyle(.secondary)
-            ReleaseNotesView(markdown: model.notes)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.35)))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary, lineWidth: 1))
-                .opacity(model.phase.isInstalling ? 0.5 : 1)
-        }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-
-    // Buttons when available; progress while installing; recovery options on failure.
-    @ViewBuilder private var footer: some View {
+    @ViewBuilder private var changes: some View {
+        let shown: CGFloat = 4.5                            // the half row says there is more below
         Group {
-            switch model.phase {
-            case .available:
-                availableButtons
-            case .downloading(let p):
-                progressRow(label: "Downloading…  \(Int((p * 100).rounded()))%", value: p)
-            case .verifying:
-                progressRow(label: "Verifying…", value: nil)
-            case .installing:
-                progressRow(label: "Installing…", value: nil)
-            case .relaunching:
-                progressRow(label: "Relaunching…", value: nil)
-            case .failed(let message):
-                failedRow(message)
-            }
-        }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 15)
-        .frame(maxWidth: .infinity)
-        .animation(.easeInOut(duration: 0.2), value: model.phase)
-    }
-
-    private var availableButtons: some View {
-        HStack(spacing: 10) {
-            Button("Skip This Version") { model.onSkip() }
-                .buttonStyle(.link)
-            Spacer()
-            Button("Later") { model.onLater() }
-                .controlSize(.large)
-            Button("Install & Relaunch") { model.onInstall() }
-                .controlSize(.large)
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-        }
-    }
-
-    private func progressRow(label: String, value: Double?) -> some View {
-        HStack(spacing: 12) {
-            if let value {
-                ProgressView(value: value)
-                    .progressViewStyle(.linear)
-                    .frame(maxWidth: .infinity)
+            if CGFloat(model.changes.count) > shown {
+                ScrollView { rows }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: shown * (ChangeRow.height + 1))
             } else {
-                ProgressView().controlSize(.small)
+                rows
             }
-            Text(label)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .fixedSize()
+        }
+        .clipShape(.rect(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.outline, lineWidth: 1))
+        .opacity(model.phase.isInstalling ? 0.5 : 1)
+    }
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            ForEach(model.changes) { change in
+                if change.id > 0 { Color.outline.frame(height: 1).padding(.horizontal, 14) }
+                ChangeRow(change: change)
+            }
         }
     }
 
-    private func failedRow(_ message: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(message, systemImage: "exclamationmark.triangle.fill")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            HStack(spacing: 10) {
-                Spacer()
-                Button("Open Download Page") { model.onOpenPage(); model.onLater() }
-                    .controlSize(.large)
-                Button("Close") { model.onLater() }
-                    .controlSize(.large)
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+    // Buttons when available; progress while installing; the ways out after a failure.
+    private var footer: some View {
+        ZStack(alignment: .trailing) {
+            if case .failed = model.phase {
+                HStack(spacing: Self.gap) {
+                    Button("Close") { model.onLater() }
+                        .buttonStyle(QuietButtonStyle(width: Self.wideButton))
+                        .keyboardShortcut(.cancelAction)
+                    Button("Download Page") { model.onOpenPage(); model.onLater() }
+                        .buttonStyle(MainButtonStyle(width: Self.wideButton))
+                        .keyboardShortcut(.defaultAction)
+                }
+            } else {
+                let busy = model.phase.isInstalling
+                if !busy {
+                    HStack(spacing: Self.gap) {
+                        Button("Skip") { model.onSkip() }
+                            .buttonStyle(QuietButtonStyle(width: Self.button))
+                            .help("Skip this version")
+                        Button("Later") { model.onLater() }
+                            .buttonStyle(QuietButtonStyle(width: Self.button))
+                            .keyboardShortcut(.cancelAction)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // Install, which stretches over the whole row and then fills up.
+                ZStack(alignment: .trailing) {
+                    if busy {
+                        progress.frame(width: Self.width - 2 * Self.side)
+                    } else {
+                        Button("Install") { model.onInstall() }
+                            .buttonStyle(MainButtonStyle(width: Self.button))
+                            .keyboardShortcut(.defaultAction)
+                    }
+                }
+                .frame(width: busy ? Self.width - 2 * Self.side : Self.button, alignment: .trailing)
+                .background(Color.page)
+                .clipShape(.capsule)
             }
+        }
+        .frame(height: 30)
+        .animation(model.phase.isInstalling ? .flow : nil, value: model.phase.isInstalling)
+    }
+
+    private var progress: some View {
+        switch model.phase {
+        case .downloading(let part): ProgressPill(label: "Downloading", part: part)
+        case .verifying: ProgressPill(label: "Verifying")
+        case .relaunching: ProgressPill(label: "Relaunching")
+        default: ProgressPill(label: "Installing")
         }
     }
 }
 
-// MARK: - Release notes (reuses the app's GitHub-markdown → NSAttributedString renderer)
+private struct ChangeRow: View {
+    static let height: CGFloat = 38
+    let change: ReleaseChange
 
-private struct ReleaseNotesView: NSViewRepresentable {
-    let markdown: String
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(icon: change.icon, 14)
+                .accessibilityLabel(change.section)
+            Text(change.text)
+                .font(.skelf(13))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(change.text)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Color.ink)
+        .padding(.horizontal, 14)
+        .frame(height: Self.height)
+        .accessibilityElement(children: .combine)
+    }
+}
 
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.borderType = .noBorder
+/// The row of buttons turned into the install's progress: it fills as the download comes in.
+private struct ProgressPill: View {
+    let label: String
+    var part: Double?
 
-        let tv = NSTextView()
-        tv.isEditable = false
-        tv.isSelectable = true
-        tv.drawsBackground = false
-        tv.textContainerInset = NSSize(width: 12, height: 12)
-        tv.isVerticallyResizable = true
-        tv.isHorizontallyResizable = false
-        tv.autoresizingMask = [.width]
-        tv.textContainer?.widthTracksTextView = true
-        tv.textContainer?.lineFragmentPadding = 0
-        tv.linkTextAttributes = [.foregroundColor: NSColor.controlAccentColor,
-                                 .cursor: NSCursor.pointingHand]
-        scroll.documentView = tv
-        apply(tv)
-        return scroll
+    var body: some View {
+        ZStack {
+            if let part {
+                title(Color.ink)
+                GeometryReader { room in
+                    ZStack {
+                        Color.ink
+                        title(Color.onFill)
+                    }
+                    .mask(alignment: .leading) { Rectangle().frame(width: room.size.width * min(max(part, 0), 1)) }
+                }
+                .accessibilityHidden(true)
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    title(Color.ink)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.ink.opacity(0.09))
+        .clipShape(.capsule)
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        if let tv = scroll.documentView as? NSTextView { apply(tv) }
-    }
-
-    private func apply(_ tv: NSTextView) {
-        tv.textStorage?.setAttributedString(renderGitHubMarkdown(markdown))
+    private func title(_ color: Color) -> some View {
+        Text(part.map { "\(label) \(Int(($0 * 100).rounded()))%" } ?? label)
+            .font(.skelf(13))
+            .monospacedDigit()
+            .foregroundStyle(color)
+            .frame(maxWidth: part == nil ? nil : .infinity)
     }
 }
 
@@ -214,12 +305,12 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
 
     /// Show the prompt for `newVersion`. `onInstall` kicks off the download; the controller flips
     /// the window into its downloading state and locks the close button until it's done (or fails).
-    func present(currentVersion: String, newVersion: String, notes: String,
+    func present(newVersion: String, notes: String,
                  onInstall: @escaping () -> Void, onSkip: @escaping () -> Void,
                  onOpenPage: @escaping () -> Void) {
         if window != nil { dismiss() }
 
-        let m = UpdateModel(currentVersion: currentVersion, newVersion: newVersion, notes: notes)
+        let m = UpdateModel(newVersion: newVersion, notes: notes)
         m.onInstall = { [weak self] in
             self?.model?.phase = .downloading(0)
             self?.window?.standardWindowButton(.closeButton)?.isEnabled = false
@@ -231,14 +322,18 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
         model = m
 
         let host = NSHostingController(rootView: UpdateView(model: m))
+        host.sizingOptions = .preferredContentSize             // the window is as tall as what it says
+        host.safeAreaRegions = []
         let w = NSWindow(contentViewController: host)
-        w.styleMask = [.titled, .closable]
+        w.styleMask = [.titled, .closable, .fullSizeContentView]
         w.titlebarAppearsTransparent = true
         w.titleVisibility = .hidden
+        for button in [NSWindow.ButtonType.miniaturizeButton, .zoomButton] { w.standardWindowButton(button)?.isHidden = true }
+        w.isMovableByWindowBackground = true
+        w.backgroundColor = Theme.page
         w.title = "Software Update"
         w.isReleasedWhenClosed = false
         w.delegate = self
-        w.setContentSize(NSSize(width: 460, height: 560))
         window = w
         w.centerInScreen()
         w.makeKeyAndOrderFront(nil)

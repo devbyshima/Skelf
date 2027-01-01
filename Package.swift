@@ -13,6 +13,10 @@ let package = Package(
             path: "Sources/Skelf",
             resources: [
                 .process("Resources/art-map.json"),
+                .copy("Resources/Icons"),
+                .copy("Resources/Fonts"),
+                .copy("Resources/Empty"),
+                .process("Resources/iso.js"),
                 .process("Resources/skelf-menubar.pdf"),
             ]
         ),

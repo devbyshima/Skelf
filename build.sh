@@ -38,6 +38,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>dev.fulltime.skelf</string>
   <key>CFBundleExecutable</key><string>Skelf</string>
   <key>CFBundleIconFile</key><string>Skelf</string>
+  <key>CFBundleIconName</key><string>Skelf</string>
+  <key>NSAccentColorName</key><string>AccentColor</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${SKELF_VERSION}</string>
   <key>CFBundleVersion</key><string>${SKELF_BUILD}</string>
@@ -45,12 +47,36 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSDocumentsFolderUsageDescription</key><string>Skelf looks for projects with skills in them.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>Skelf looks for projects with skills in them.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Skelf looks for projects with skills in them.</string>
 </dict>
 </plist>
 PLIST
 
-# App-packaging asset: the icon (Resources/Skelf.icns, from Resources/AppIcon/…1024@1x.png).
+# App-packaging assets: the icon in its light, dark and tinted looks (Resources/Skelf.icon) and the
+# app's own accent color (Resources/Assets.xcassets), compiled into Assets.car. actool ships inside
+# Xcode, not the Command Line Tools, so look for it the same way as the Metal compiler below.
+# Skelf.icns (drawn by scripts/make-icons.sh) is the icon for a build without Xcode.
 [ -f "$RES/Skelf.icns" ] && cp "$RES/Skelf.icns" "$APP/Contents/Resources/Skelf.icns"
+ASSETS="$(mktemp -d)"
+for d in \
+  "$(xcode-select -p 2>/dev/null)" \
+  "/Applications/Xcode-beta.app/Contents/Developer" \
+  "/Applications/Xcode.app/Contents/Developer"; do
+  if [ -n "$d" ] && DEVELOPER_DIR="$d" xcrun -f actool >/dev/null 2>&1; then
+    DEVELOPER_DIR="$d" xcrun actool "$RES/Skelf.icon" "$RES/Assets.xcassets" --compile "$ASSETS" \
+      --platform macosx --minimum-deployment-target 26.0 --app-icon Skelf --accent-color AccentColor \
+      --output-partial-info-plist "$ASSETS/partial.plist" >/dev/null && break
+  fi
+done
+if [ -f "$ASSETS/Assets.car" ]; then
+  cp "$ASSETS/Assets.car" "$APP/Contents/Resources/Assets.car"
+  echo "Built Assets.car (icon and accent color)"
+else
+  echo "WARNING: no asset compiler found (install Xcode); the icon won't follow dark mode and the accent is the system's." >&2
+fi
+rm -rf "$ASSETS"
 # Runtime resources live with the target (Sources/Skelf/Resources/) so SwiftPM/Xcode bundle
 # them too (Bundle.module); build.sh copies them into Skelf.app (Bundle.main). See Bundle+Skelf.swift.
 RUNRES="$SRCDIR/Resources"
@@ -60,6 +86,13 @@ RUNRES="$SRCDIR/Resources"
 # Per-skill public-domain painting map (skill id → artwork URL); optional — the app
 # generates a themed fallback for any skill not listed.
 [ -f "$RUNRES/art-map.json" ] && cp "$RUNRES/art-map.json" "$APP/Contents/Resources/art-map.json"
+
+# The drawings of the empty states
+cp "$RUNRES/iso.js" "$APP/Contents/Resources/iso.js"
+# The icons: Keyline's, made by scripts/make-ui-icons.swift. Icon.swift reads them.
+cp -R "$RUNRES/Icons" "$APP/Contents/Resources/Icons"
+cp -R "$RUNRES/Fonts" "$APP/Contents/Resources/Fonts"
+cp -R "$RUNRES/Empty" "$APP/Contents/Resources/Empty"
 
 # SwiftUI uses external macros (@State, @Bindable, …) whose compiler plugin
 # (libSwiftUIMacros.dylib) ships only inside Xcode, NOT the Command Line Tools.

@@ -187,7 +187,7 @@ enum SkillRemover {
     private static func ask(_ title: String, _ text: String, button: String) -> Bool {
         let alert = NSAlert()
         alert.messageText = title
-        alert.informativeText = text
+        alert.informativeText = text.withoutOrphans
         alert.addButton(withTitle: button).hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn
@@ -196,7 +196,7 @@ enum SkillRemover {
     private static func tell(_ title: String, _ text: String) {
         let alert = NSAlert()
         alert.messageText = title
-        alert.informativeText = text
+        alert.informativeText = text.withoutOrphans
         alert.runModal()
     }
 

@@ -25,6 +25,11 @@ final class SkelfModel {
     var reloadToken = 0
     var favoritesToken = 0      // bumped on favorite changes only (no destructive grid reload)
 
+    /// The onboarding stands in the window in place of the grid.
+    var isOnboarding = false
+    /// The onboarding has just ended: the grid that comes up next lets its cards arrive.
+    @ObservationIgnored var isArriving = false
+
     struct Clip { let id: String; let isFolder: Bool; let cut: Bool; let source: String; let name: String }
     var clip: Clip?
 
@@ -71,156 +76,23 @@ final class SkelfModel {
     }
 }
 
-// The Settings window's categories — shown as the top toolbar tabs (icon + label).
-enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, appearance, intelligence, updates
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .general: return "General"
-        case .appearance: return "Appearance"
-        case .intelligence: return "Intelligence"
-        case .updates: return "Updates"
-        }
-    }
-    var icon: String {
-        switch self {
-        case .general: return "gearshape"
-        case .appearance: return "paintbrush"
-        case .intelligence: return "sparkles"
-        case .updates: return "arrow.triangle.2.circlepath"
-        }
-    }
-}
-
-// One preferences pane — the controls shown under a single top toolbar tab.
-struct SettingsPane: View {
-    @Bindable var settings: AppSettings
-    let tab: SettingsTab
-    @State private var refreshing = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            content
-        }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 22)
-        .frame(width: 470, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)   // natural height so the window fits each tab
-    }
-
-    @ViewBuilder private var content: some View {
-        switch tab {
-        case .general:
-            check("Launch at Login", "Open Skelf automatically when you sign in.", $settings.launchAtLogin)
-            check("Menu Bar Only", "Run Skelf from the menu bar without a Dock icon.", $settings.menuBarOnly)
-            check("Global Shortcut", "Toggle the menu-bar popover from anywhere with \(GlobalHotKey.displayString).", $settings.globalHotKey)
-            check("Play Sounds", "A subtle sound on copy and other actions.", $settings.playSounds)
-        case .appearance:
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Theme")
-                Picker("", selection: $settings.appearance) {
-                    ForEach(AppAppearance.allCases) { Text($0.label).tag($0) }
-                }
-                .labelsHidden().pickerStyle(.segmented).fixedSize()
-                caption("Match the system, or force a Light or Dark look.")
-            }
-            check("Show Art Covers", "Use NASA space imagery on skill cards. Off uses generated art (fully offline).", $settings.usePaintings)
-            actionRow("Refresh Art", "Clear the downloaded art and fetch it again.",
-                      button: refreshing ? "Refreshing…" : "Refresh", disabled: refreshing || !settings.usePaintings) {
-                refreshing = true
-                ArtStore.shared.clearCache()
-                NotificationCenter.default.post(name: AppSettings.artChanged, object: nil)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { refreshing = false }
-            }
-            check("Reduce Motion", "Turn off the pop and spring animations.", $settings.reduceMotion)
-        case .intelligence:
-            check("On-Device AI Search", "Find skills by what they do — type a task in plain words — and show plain-English summaries. Runs entirely on-device via Apple Intelligence; needs a supported Mac and falls back to plain search when unavailable.", $settings.useAIFeatures)
-        case .updates:
-            check("Automatically Check for Updates", "Look for a newer Skelf on launch and once a day.", $settings.autoCheckUpdates)
-            check("Include Beta Releases", "Get pre-release builds early. Betas are stabilizing toward the next version — expect rough edges, and report what you find.", $settings.betaChannel)
-            actionRow("Check for Updates", "You’re on Skelf \(skelfShortVersion) (\(skelfReleaseChannel.label)).", button: "Check Now", disabled: false) {
-                NSApp.sendAction(#selector(AppDelegate.checkForUpdates), to: nil, from: nil)
-            }
-            if skelfReleaseChannel != .production { featureFlagSection }
-        }
-    }
-
-    /// Feature flags, listed only in dev/beta builds — production users never see in-flight work.
-    /// Each row pins the flag on or off; the caption says what it would do on its own.
-    @ViewBuilder private var featureFlagSection: some View {
-        Divider()
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Feature Flags").font(.headline)
-            if FeatureFlags.all.isEmpty {
-                caption("No feature flags are declared in this build.")
-            } else {
-                ForEach(FeatureFlags.all) { flag in
-                    check(flag.title,
-                          FeatureFlags.hasOverride(flag)
-                              ? flag.summary + " (pinned — delete flag.\(flag.name) to restore the default)"
-                              : flag.summary,
-                          Binding(get: { FeatureFlags.isOn(flag.name) },
-                                  set: { FeatureFlags.setOverride($0, for: flag) }))
-                }
-            }
-        }
-    }
-
-    // MARK: Native row builders
-
-    /// A native checkbox + label, with a secondary description aligned under the label.
-    @ViewBuilder private func check(_ title: String, _ subtitle: String, _ binding: Binding<Bool>) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Toggle(isOn: binding) { Text(title) }
-                .toggleStyle(.checkbox)
-            caption(subtitle).padding(.leading, 19)   // align under the label, past the checkbox
-        }
-    }
-
-    /// A label + description with a trailing native push button (Refresh, Check Now…).
-    @ViewBuilder private func actionRow(_ title: String, _ subtitle: String, button: String, disabled: Bool, action: @escaping () -> Void) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                caption(subtitle)
-            }
-            Spacer(minLength: 8)
-            Button(button, action: action).disabled(disabled)
-        }
-    }
-
-    @ViewBuilder private func caption(_ text: String) -> some View {
-        Text(text)
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-// The Settings window's content: a classic toolbar-tab preferences controller (icon + label tabs
-// across the top, like Finder Settings). NSTabViewController installs the window toolbar and
-// resizes the window to each pane; every tab hosts its SwiftUI SettingsPane.
-final class SettingsTabController: NSTabViewController {
-    init(settings: AppSettings) {
-        super.init(nibName: nil, bundle: nil)
-        tabStyle = .toolbar
-        for tab in SettingsTab.allCases {
-            let host = NSHostingController(rootView: SettingsPane(settings: settings, tab: tab))
-            host.sizingOptions = .preferredContentSize   // size the window to each pane (resizes per tab)
-            host.title = "Skelf Settings"                 // keep the window title steady across tabs
-            let item = NSTabViewItem(viewController: host)
-            item.label = tab.title
-            item.image = NSImage(systemSymbolName: tab.icon, accessibilityDescription: tab.title)
-            addTabViewItem(item)
-        }
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-}
-
 struct SkelfRootView: View {
     @Bindable var model: SkelfModel
     var body: some View {
+        if model.isOnboarding {
+            OnboardingView(model: model) {
+                Onboarding.finish()
+                model.isArriving = true
+                withAnimation(.flow) { model.isOnboarding = false }
+            }
+            .frame(minWidth: 680, minHeight: 460)
+            .transition(.opacity)
+        } else {
+            shelf.transition(.opacity)
+        }
+    }
+
+    private var shelf: some View {
         NavigationStack(path: $model.path) {
             FolderScreen(model: model, folderId: model.folders.rootId)
                 .navigationDestination(for: Route.self) { route in
@@ -240,55 +112,259 @@ struct FolderScreen: View {
     let model: SkelfModel
     let folderId: String
     @State private var query = ""
+    @State private var bar = GridViewController.Bar.all
 
     var body: some View {
         let token = model.reloadToken
         let favTok = model.favoritesToken
-        let hasClip = model.clip != nil
-        let clipName = model.clip?.name ?? ""
         GridRepresentable(model: model, folderId: folderId, query: query, token: token, favToken: favTok,
                           onOpenSkill: { model.path.append(.skill($0)) },
-                          onOpenFolder: { model.path.append(.folder($0)) })
+                          onOpenFolder: { model.path.append(.folder($0)) },
+                          onBar: { bar in
+                              // Leaving is quick, so nothing is left lying over the cards.
+                              withAnimation(bar == .none && Animation.flow != nil ? .easeOut(duration: 0.16) : .flow) { self.bar = bar }
+                          })
+            .ignoresSafeArea(.container, edges: .top)        // the cards scroll on under the toolbar
             .navigationTitle(folderId == model.folders.rootId ? "Skelf" : model.folderName(folderId))
-            .searchable(text: $query, prompt: "Search all skills & folders")
-            // Every item is pinned to `.primaryAction` (the trailing edge). These items appear and
-            // disappear with state (Paste only when something's clipped; New Folder + its spacer
-            // only off the Favorites folder), which rebuilds the bridged NSToolbar — and with the
-            // default `.automatic` placement, items could land on the LEADING edge (by the traffic
-            // lights) for a frame, flickering the window. Explicit placement keeps them trailing.
+            .toolbar(removing: .title)                       // the page's name is set in Skelf's own type
+            .navigationBarBackButtonHidden(true)             // and its Back button goes with the rest
             .toolbar {
-                // The virtual Favorites folder can't hold sub-folders or pasted items.
-                if folderId != favoritesFolderId {
-                    if hasClip {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button { model.pasteInto(folderId) } label: {
-                                Label("Paste \(clipName)", systemImage: "doc.on.clipboard")
-                            }
-                        }
+                if folderId != model.folders.rootId {
+                    ToolbarItem(placement: .navigation) {
+                        BackDrop(shown: bar != .none) { if !model.path.isEmpty { model.path.removeLast() } }
                     }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { model.newFolder(in: folderId) } label: {
-                            Label("New Folder", systemImage: "folder.badge.plus")
-                        }
-                    }
-                    // Split Settings into its own glass container — only meaningful when
-                    // New Folder precedes it (so it's kept inside this conditional).
-                    ToolbarSpacer(.fixed)
+                    .sharedBackgroundVisibility(.hidden)
                 }
-                // Settings — its own button, available on every screen (stands alone on the
-                // Favorites screen, where New Folder and the spacer above are absent).
-                ToolbarItem(placement: .primaryAction) {
-                    Button { NSApp.sendAction(#selector(AppDelegate.openSettings), to: nil, from: nil) } label: {
-                        Label("Settings", systemImage: "gearshape")
+                ToolbarItem(placement: .principal) {
+                    Group {
+                        if folderId == model.folders.rootId {
+                            SkelfName()
+                        } else {
+                            Text(model.folderName(folderId)).font(.skelf(17, .bold)).lineLimit(1)
+                        }
                     }
+                    .foregroundStyle(Color.ink)
+                    .frame(maxWidth: 320)
+                    .blur(radius: bar == .all ? 0 : 6)
+                    .opacity(bar == .all ? 1 : 0)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                }
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarSpacer(.flexible)                     // everything sits at the trailing edge
+                // New Folder (⌘N) and Settings (⌘,) live in the menu bar. The virtual Favorites folder
+                // can't hold pasted items.
+                ToolbarItem {
+                    FolderControls(query: $query, hidden: bar == .none, pasteName: folderId == favoritesFolderId ? nil : model.clip?.name,
+                                   paste: { model.pasteInto(folderId) })
+                }
+                .sharedBackgroundVisibility(.hidden)         // they bring their own glass
+            }
+    }
+}
+
+/// The mark and the name, as the first page has them on top.
+struct SkelfName: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            SkelfMark()
+            Text("Skelf").font(.skelf(17, .bold)).foregroundStyle(Color.ink)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Back, as a drop of glass that leaves and returns with the rest of the toolbar.
+struct BackDrop: View {
+    let shown: Bool
+    let action: () -> Void
+
+    var body: some View {
+        GlassEffectContainer {
+            if shown {
+                Button(action: action) {
+                    Image(icon: .back, 15).frame(width: 36, height: 36).contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .help("Back")
+                .accessibilityLabel("Back")
+                .glassEffect(.regular.interactive(), in: .circle)
+                .glassEffectTransition(.materialize)
+            }
+        }
+        .frame(width: 36, height: 36)
+        .background {
+            Button("Back", action: action).keyboardShortcut("[").opacity(0).accessibilityHidden(true)
+        }
+    }
+}
+
+/// What stands at the end of the toolbar: Paste, only while something is cut or copied, and Search.
+///
+/// Search is a drop of glass with an icon in it until it's clicked (or ⌘F). Then the drop stretches
+/// into a field and lets a smaller one go, the button that closes it again. Left empty, or on
+/// Escape, they flow back together. The item keeps the width of the open field the whole time: a
+/// toolbar doesn't animate an item that grows, it jumps.
+///
+/// `hidden` takes them away while the page scrolls down, but not a search that is under way.
+struct FolderControls: View {
+    @Binding var query: String
+    let hidden: Bool
+    let pasteName: String?
+    let paste: () -> Void
+    @State private var open = false
+    @State private var focus = 0                             // counted up to put the cursor in the field
+    @Namespace private var glass
+
+    private static let drop: CGFloat = 36, field: CGFloat = 184, gap: CGFloat = 8
+    private static let width = drop + gap + field + gap + drop
+    private var shown: Bool { open || !query.isEmpty }
+
+    var body: some View {
+        GlassEffectContainer(spacing: Self.gap) {            // closer than this and two drops touch
+            HStack(spacing: Self.gap) {
+                if let pasteName, !hidden || shown {
+                    drop(.paste, "Paste \(pasteName)", id: "paste", action: paste)
+                }
+                if !hidden || shown {
+                    search
+                }
+                if shown {
+                    drop(.cross, "Close Search", id: "close", action: hide)
                 }
             }
+            .frame(width: Self.width, height: Self.drop, alignment: .trailing)
+        }
+        .buttonStyle(.plain)
+        .background {                                        // ⌘F works while the button is away, too
+            Button("Search", action: show).keyboardShortcut("f").opacity(0).accessibilityHidden(true)
+        }
+        .animation(.flow, value: pasteName)
+    }
+
+    private var search: some View {
+        HStack(spacing: 0) {
+            Button(action: show) {
+                Image(icon: .search, 14).frame(width: Self.drop, height: Self.drop).contentShape(.circle)
+            }
+            .help("Search (⌘F)")
+            .accessibilityLabel("Search")
+            if shown {
+                SearchInput(query: $query, focus: focus, onLeave: { if query.isEmpty { hide() } }, onCancel: hide)
+                    .frame(width: Self.field - Self.drop - 12)
+                    .transition(.opacity)
+            }
+        }
+        .frame(minWidth: Self.drop, maxWidth: shown ? Self.field : Self.drop, alignment: .leading)
+        .frame(height: Self.drop)
+        .clipShape(.capsule)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffectID("search", in: glass)
+        .glassEffectTransition(.materialize)
+    }
+
+    private func drop(_ icon: Icon, _ name: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(icon: icon, 14).frame(width: Self.drop, height: Self.drop).contentShape(.circle)
+        }
+        .help(name)
+        .accessibilityLabel(name)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .glassEffectID(id, in: glass)
+        .glassEffectTransition(.matchedGeometry)
+    }
+
+    private func show() {
+        withAnimation(.flow) { open = true }
+        focus += 1
+    }
+    private func hide() {
+        withAnimation(.flow) {
+            query = ""
+            open = false
+        }
+    }
+}
+
+/// The field itself. AppKit's, as SwiftUI's focus doesn't reach into a window's toolbar.
+struct SearchInput: NSViewRepresentable {
+    @Binding var query: String
+    let focus: Int
+    /// Takes the cursor as soon as it's there, even with something already typed.
+    var eager = false
+    let onLeave: () -> Void
+    let onCancel: () -> Void
+
+    final class Field: NSTextField {
+        var eager = false
+        // It has just been asked for, so the cursor goes straight into it.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in
+                if let self, self.eager || self.stringValue.isEmpty { self.takeCursor() }
+            }
+        }
+        /// Asking twice would end the editing that has just begun.
+        func takeCursor() {
+            guard currentEditor() == nil else { return }
+            window?.makeFirstResponder(self)                 // which selects all of it
+            currentEditor()?.selectedRange = NSRange(location: (stringValue as NSString).length, length: 0)
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: SearchInput
+        var focus: Int
+        init(_ parent: SearchInput) { self.parent = parent; focus = parent.focus }
+
+        func controlTextDidChange(_ note: Notification) {
+            guard let field = note.object as? NSTextField else { return }
+            parent.query = field.stringValue
+        }
+        // The toolbar may take the field out and put it back while it grows, so look again after that.
+        func controlTextDidEndEditing(_ note: Notification) {
+            let field = note.object as? NSTextField
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                if field?.currentEditor() == nil { self?.parent.onLeave() }
+            }
+        }
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+            parent.onCancel()
+            return true
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> Field {
+        let field = Field()
+        field.eager = eager
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .skelf(13)
+        field.textColor = Theme.ink
+        field.placeholderString = "Search"
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        field.stringValue = query
+        field.delegate = context.coordinator
+        return field
+    }
+    func updateNSView(_ field: Field, context: Context) {
+        context.coordinator.parent = self
+        if field.stringValue != query { field.stringValue = query }
+        if context.coordinator.focus != focus {
+            context.coordinator.focus = focus
+            DispatchQueue.main.async { field.takeCursor() }
+        }
     }
 }
 
 struct SkillDetailScreen: View {
     let model: SkelfModel
     let skillId: String
+    @State private var copied = false
 
     var body: some View {
         let token = model.reloadToken
@@ -303,28 +379,49 @@ struct SkillDetailScreen: View {
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     Button { if !model.path.isEmpty { model.path.removeLast() } } label: {
-                        Image(systemName: "chevron.left")
+                        Image(icon: .back, 15).accessibilityLabel("Back")
                     }
                     .help("Back")
                 }
                 ToolbarItemGroup {
-                    Button { if let s = model.skill(skillId) { model.copySkill(s) } } label: {
-                        Image(systemName: "doc.on.doc")
+                    Button(action: copy) {
+                        ToolbarIcon(copied ? .done : .copy).accessibilityLabel(copied ? "Copied" : "Copy")
                     }
-                    .help("Copy command")
+                    .help("Copy Command")
                     Button { model.favorites.toggle(skillId) } label: {
-                        Image(systemName: fav ? "star.fill" : "star")
+                        ToolbarIcon(fav ? .starFilled : .starOutline).accessibilityLabel(fav ? "Unfavorite" : "Favorite")
                     }
                     .help(fav ? "Unfavorite" : "Favorite")
                     if let skill = model.skill(skillId), let removal = skill.removal {
                         Button { model.deleteSkill(skill) } label: {
-                            Image(systemName: "trash").accessibilityLabel(removal.title)
+                            Image(icon: .bin, 14).accessibilityLabel(removal.title)
                         }
                         .help(removal.title)
                     }
                 }
             }
             .toolbarBackground(.hidden, for: .windowToolbar)  // transparent — the banner is the only background
+            .task(id: copied) {
+                guard copied else { return }
+                try? await Task.sleep(for: .seconds(1.3))
+                copied = false
+            }
+    }
+
+    private func copy() {
+        guard let skill = model.skill(skillId) else { return }
+        model.copySkill(skill)
+        copied = true
+    }
+}
+
+/// A toolbar button's icon. One melts into the next when what the button says changes.
+private struct ToolbarIcon: View {
+    let icon: Icon
+    init(_ icon: Icon) { self.icon = icon }
+    var body: some View {
+        ZStack { Image(icon: icon, 14).id(icon).transition(.blurReplace) }
+            .animation(.flow, value: icon)
     }
 }
 
@@ -336,11 +433,13 @@ struct GridRepresentable: NSViewControllerRepresentable {
     let favToken: Int
     let onOpenSkill: (String) -> Void
     let onOpenFolder: (String) -> Void
+    let onBar: (GridViewController.Bar) -> Void
 
     func makeNSViewController(context: Context) -> GridViewController {
         let vc = GridViewController(model: model, folderId: folderId)
         vc.onOpenSkill = onOpenSkill
         vc.onOpenFolder = onOpenFolder
+        vc.onBar = onBar
         return vc
     }
     func updateNSViewController(_ vc: GridViewController, context: Context) {

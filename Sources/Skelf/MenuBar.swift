@@ -20,6 +20,8 @@ final class ClickableRow: NSView {
     private var hovering = false
 
     override func mouseUp(with event: NSEvent) { onClick?() }
+    /// The first click counts, also when another window has the keyboard.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     // hover
     override func updateTrackingAreas() {
@@ -35,9 +37,9 @@ final class ClickableRow: NSView {
     private func updateBackground() {
         wantsLayer = true
         layer?.cornerRadius = 0
-        layer?.backgroundColor = hovering
-            ? NSColor.unemphasizedSelectedContentBackgroundColor.withAlphaComponent(0.7).cgColor
-            : NSColor.clear.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = hovering ? Theme.raised.withAlphaComponent(0.7).cgColor : NSColor.clear.cgColor
+        }
     }
 }
 
@@ -81,119 +83,196 @@ final class PaintingPanel: NSPanel {
     private func finishClose() { super.close() }
 }
 
-// A detached Liquid Glass toast that drops in below the popover with a bounce.
+/// A message that comes down from behind the menu, and goes back up there. The panel around it is
+/// clear and never moves.
 final class ToastWindow: NSPanel {
-    private let glass = NSGlassEffectView()
-    private let iconView = NSImageView()
-    private let label = NSTextField(labelWithString: "")
-    private var dismissWork: DispatchWorkItem?
+    @Observable final class Model {
+        var icon = Icon.done
+        var message = ""
+        var shown = false
+    }
+    private let model = Model()
+    private var next: Task<Void, Never>?
+    /// How much of the panel lies behind the menu: there the message waits, out of sight.
+    private static let behind: CGFloat = 64
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 320, height: 46),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 340, height: 140),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        hasShadow = false                                    // the glass has its own
+        ignoresMouseEvents = true
         isFloatingPanel = true
-        level = .popUpMenu
         hidesOnDeactivate = false
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-
-        let container = NSView()
-        container.wantsLayer = true
-        contentView = container
-
-        glass.cornerRadius = 16
-        glass.style = .regular
-        glass.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(glass)
-        NSLayoutConstraint.activate([
-            glass.topAnchor.constraint(equalTo: container.topAnchor),
-            glass.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            glass.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            glass.trailingAnchor.constraint(equalTo: container.trailingAnchor)
-        ])
-
-        let inner = NSView()
-        inner.translatesAutoresizingMaskIntoConstraints = false
-        iconView.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)
-        iconView.contentTintColor = .systemGreen
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-        inner.addSubview(iconView)
-        label.font = .systemFont(ofSize: 12.5, weight: .medium)
-        label.lineBreakMode = .byTruncatingTail
-        label.translatesAutoresizingMaskIntoConstraints = false
-        inner.addSubview(label)
-        NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: inner.leadingAnchor, constant: 15),
-            iconView.centerYAnchor.constraint(equalTo: inner.centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 16),
-            iconView.heightAnchor.constraint(equalToConstant: 16),
-            label.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 9),
-            label.centerYAnchor.constraint(equalTo: inner.centerYAnchor),
-            label.trailingAnchor.constraint(equalTo: inner.trailingAnchor, constant: -13)
-        ])
-        glass.contentView = inner
+        contentView = NSHostingView(rootView: ToastView(model: model, behind: Self.behind))
     }
     override var canBecomeKey: Bool { false }
 
-    /// Plain message toast (no Undo) — e.g. "Copied /name".
-    func presentMessage(_ message: String, icon: String, width: CGFloat, below popover: NSWindow) {
-        iconView.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
-        iconView.contentTintColor = .systemGreen
-        label.stringValue = message
-        animateIn(width: width, below: popover, dismissAfter: 1.8)
-    }
-
-    private func animateIn(width w: CGFloat, below popover: NSWindow, dismissAfter: TimeInterval) {
-        let h: CGFloat = 46
-        let pf = popover.frame
-        let x = pf.midX - w / 2
-        let targetY = pf.minY - 9 - h
-        let target = NSRect(x: x, y: targetY, width: w, height: h)
-        let start = target.offsetBy(dx: 0, dy: 12)                       // start tucked under the popover
-        let overshoot = NSRect(x: x, y: targetY - 5, width: w, height: h) // dip past, then settle = bounce
-
-        dismissWork?.cancel()
-        setFrame(start, display: false)
-        alphaValue = 0
-        orderFront(nil)
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.22
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            animator().setFrame(overshoot, display: true)
-            animator().alphaValue = 1
-        }, completionHandler: { [weak self] in
-            guard let self = self else { return }
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.16
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                self.animator().setFrame(target, display: true)
-            }
-        })
-
-        let work = DispatchWorkItem { [weak self] in self?.dismiss() }
-        dismissWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + dismissAfter, execute: work)
+    /// Says `message` for a moment, e.g. "Copied /name".
+    func present(_ message: String, icon: Icon, below menu: NSWindow) {
+        next?.cancel()
+        model.icon = icon
+        model.message = message
+        level = menu.level
+        setFrameOrigin(NSPoint(x: menu.frame.midX - frame.width / 2, y: menu.frame.minY + Self.behind - frame.height))
+        order(.below, relativeTo: menu.windowNumber)
+        next = Task { [weak self, model] in
+            withAnimation(.flow) { model.shown = true }
+            try? await Task.sleep(for: .seconds(1.9))
+            if !Task.isCancelled { self?.dismiss() }
+        }
     }
 
     func dismiss() {
-        dismissWork?.cancel()
+        next?.cancel()
         guard isVisible else { return }
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.18
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            animator().alphaValue = 0
-            animator().setFrame(frame.offsetBy(dx: 0, dy: 8), display: true)
-        }, completionHandler: { [weak self] in self?.orderOut(nil) })
+        next = Task { [weak self, model] in
+            withAnimation(.flow) { model.shown = false }
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { self?.orderOut(nil) }
+        }
     }
 }
 
-/// Menu-bar popover. Top level shows two grouped containers — Favorites (copy icon)
-/// and Folders (chevron, drill-in). Search reaches every skill. "Open window" lives
-/// as an SF window icon in the top-right.
-final class PopoverListController: NSViewController, NSSearchFieldDelegate {
+private struct ToastView: View {
+    let model: ToastWindow.Model
+    let behind: CGFloat
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(icon: model.icon, 14)
+            Text(model.message).font(.skelf(13)).lineLimit(1).truncationMode(.middle)
+        }
+        .foregroundStyle(Color.ink)
+        .padding(.leading, 13)
+        .padding(.trailing, 16)
+        .frame(height: 40)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 24)
+        .offset(y: model.shown ? behind : 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// What the line at the top of the menu shows: Skelf's name or the folder's, and the search.
+@MainActor @Observable
+final class MenuHead {
+    var folder: String?
+    var query = ""
+    var searching = false
+    var focus = 0                                            // counted up to put the cursor in the field
+    @ObservationIgnored var onQuery: () -> Void = {}
+
+    func open(with text: String = "") {
+        withAnimation(.flow) { searching = true }
+        if !text.isEmpty {
+            query += text
+            onQuery()
+        }
+        focus += 1
+    }
+    func close() {
+        if !query.isEmpty {                                  // the list first: it's the heavy part
+            query = ""
+            onQuery()
+        }
+        withAnimation(.flow) { searching = false }
+    }
+}
+
+/// The line at the top of the menu. Search is a drop of glass with an icon in it. Opened, it
+/// stretches over the name, takes the window's drop in, and the last one turns into the cross that
+/// closes it again.
+private struct MenuHeadView: View {
+    let head: MenuHead
+    let back: () -> Void
+    let openApp: () -> Void
+    let options: () -> Void
+    @Namespace private var glass
+
+    static let height: CGFloat = 32
+    private static let gap: CGFloat = 6
+
+    var body: some View {
+        GlassEffectContainer(spacing: Self.gap) {
+            HStack(spacing: Self.gap) {
+                if !head.searching {
+                    title.transition(.opacity)
+                    Spacer(minLength: Self.gap)
+                }
+                search
+                if !head.searching {
+                    drop(.window, "Open Skelf Window", id: "window", action: openApp)
+                }
+                drop(head.searching ? .cross : .more, head.searching ? "Close Search" : "Settings and Options", id: "end",
+                     action: head.searching ? head.close : options)
+            }
+        }
+        .frame(height: Self.height)
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.ink)
+    }
+
+    @ViewBuilder private var title: some View {
+        if let folder = head.folder {
+            Button(action: back) {
+                HStack(spacing: 7) {
+                    Image(icon: .back, 14)
+                    Text(folder).font(.skelf(17, .bold)).lineLimit(1).truncationMode(.tail)
+                }
+                .frame(height: Self.height)
+                .contentShape(.rect)
+            }
+            .help(folder)
+            .accessibilityLabel("Back from \(folder)")
+            .id(folder)
+            .transition(.blurReplace)
+        } else {
+            SkelfName().padding(.leading, 2).transition(.blurReplace)
+        }
+    }
+
+    private var search: some View {
+        HStack(spacing: 0) {
+            Button { head.open() } label: {
+                Image(icon: .search, 14).frame(width: Self.height, height: Self.height).contentShape(.circle)
+            }
+            .help("Search")
+            .accessibilityLabel("Search")
+            if head.searching {
+                SearchInput(query: Binding { head.query } set: { head.query = $0; head.onQuery() }, focus: head.focus,
+                            eager: true, onLeave: { if head.query.isEmpty { head.close() } }, onCancel: head.close)
+                    .padding(.trailing, 12)
+                    .transition(.opacity)
+            }
+        }
+        .frame(minWidth: Self.height, maxWidth: head.searching ? .infinity : Self.height, alignment: .leading)
+        .frame(height: Self.height)
+        .clipShape(.capsule)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffectID("search", in: glass)
+    }
+
+    private func drop(_ icon: Icon, _ name: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ZStack { Image(icon: icon, 14).id(icon).transition(.blurReplace) }
+                .frame(width: Self.height, height: Self.height)
+                .contentShape(.circle)
+        }
+        .help(name)
+        .accessibilityLabel(name)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .glassEffectID(id, in: glass)
+        .glassEffectTransition(.matchedGeometry)
+    }
+}
+
+/// Menu-bar popover. Top level shows two grouped containers: Favorites (copy icon)
+/// and Folders (chevron, drill-in). Search reaches every skill.
+final class PopoverListController: NSViewController {
     private let store: SkillStore
     private let favorites: Favorites
     private let folders: FolderStore
@@ -205,7 +284,8 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
     var onQuit: (() -> Void)?
 
     private var currentId: String
-    private var query = ""
+    private let head = MenuHead()
+    private var query: String { head.query }
 
     // On-device AI search (Foundation Models), mirroring the main window's grid finder.
     private var aiRanked: (query: String, ids: [String])?
@@ -213,15 +293,15 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
     private var rankTask: Task<Void, Never>?
     private var searchReloadWork: DispatchWorkItem?   // debounces the per-keystroke results rebuild
 
-    private let titleLabel = NSTextField(labelWithString: "Skelf")
-    private let backButton = NSButton()
-    private let windowButton = NSButton()
-    private let optionsButton = NSButton()
-    private let searchField = NSSearchField()
+    private lazy var top = NSHostingView(rootView: MenuHeadView(
+        head: head, back: { [weak self] in self?.goBack() }, openApp: { [weak self] in self?.onOpenApp?() },
+        options: { [weak self] in DispatchQueue.main.async { self?.showOptions() } }))
     private let scroll = NSScrollView()
     private let doc = FlippedView()
     private let contentStack = NSStackView()
     private var toastWindow: ToastWindow?
+    /// The space around and between everything in the menu.
+    private static let margin: CGFloat = 12
 
     init(store: SkillStore, favorites: Favorites, folders: FolderStore) {
         self.store = store; self.favorites = favorites; self.folders = folders
@@ -233,8 +313,8 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
     /// Each time the popover opens, start fresh at the top.
     func prepareForShow() {
         currentId = folders.rootId
-        query = ""
-        searchField.stringValue = ""
+        head.query = ""
+        head.searching = false
         aiRanked = nil; pendingRankQuery = nil
         rankTask?.cancel(); rankTask = nil
         searchReloadWork?.cancel(); searchReloadWork = nil
@@ -243,57 +323,17 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
 
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 460))
+        // The page's color over the popover's glass: clear glass took its color from the desktop, and
+        // the words on it went under when that was the other way around from the app's look.
+        let page = ColorView(Theme.page.withAlphaComponent(0.88))
+        page.frame = root.bounds
+        page.autoresizingMask = [.width, .height]
+        root.addSubview(page)
 
-        backButton.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "Back")
-        backButton.imagePosition = .imageOnly
-        backButton.isBordered = false
-        backButton.focusRingType = .none
-        backButton.contentTintColor = .secondaryLabelColor
-        backButton.target = self
-        backButton.action = #selector(goBack)
-        backButton.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-        titleLabel.font = .systemFont(ofSize: 15, weight: .bold)
-        titleLabel.lineBreakMode = .byTruncatingTail
-
-        windowButton.image = NSImage(systemSymbolName: "macwindow", accessibilityDescription: "Open Skelf window")
-        windowButton.imagePosition = .imageOnly
-        windowButton.isBordered = false
-        windowButton.focusRingType = .none
-        windowButton.contentTintColor = .secondaryLabelColor   // neutral chrome, not the accent
-        windowButton.toolTip = "Open Skelf window"
-        windowButton.target = self
-        windowButton.action = #selector(openApp)
-        windowButton.translatesAutoresizingMaskIntoConstraints = false
-        windowButton.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-
-        optionsButton.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Options")
-        optionsButton.imagePosition = .imageOnly
-        optionsButton.isBordered = false
-        optionsButton.focusRingType = .none
-        optionsButton.contentTintColor = .secondaryLabelColor
-        optionsButton.toolTip = "Settings & options"
-        optionsButton.target = self
-        optionsButton.action = #selector(showOptions)
-        optionsButton.translatesAutoresizingMaskIntoConstraints = false
-        optionsButton.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-
-        // Header: back + title on the left; window + options on the right, each pinned
-        // to the title's optical centerline (icons get a small downward nudge because
-        // SF-symbol glyphs sit slightly higher than centered text).
-        let leftStack = NSStackView(views: [backButton, titleLabel])
-        leftStack.orientation = .horizontal
-        leftStack.alignment = .centerY
-        leftStack.spacing = 5
-        leftStack.detachesHiddenViews = true
-        leftStack.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(leftStack)
-        root.addSubview(windowButton)
-        root.addSubview(optionsButton)
-
-        searchField.placeholderString = "Search"
-        searchField.delegate = self
-        searchField.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(searchField)
+        head.onQuery = { [weak self] in self?.queryChanged() }
+        top.sizingOptions = []
+        top.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(top)
 
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
@@ -304,63 +344,48 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         scroll.documentView = doc
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
-        contentStack.spacing = 8
+        contentStack.spacing = Self.margin
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         doc.addSubview(contentStack)
 
         let clip = scroll.contentView
+        let safe = root.safeAreaLayoutGuide      // inside the popover's shape, below its arrow
         NSLayoutConstraint.activate([
             // Hard-lock the popover width so content never changes it. `preferredContentSize`
             // (set in resizeToFit) only *prefers* 320; without this, a long skill/folder name
             // whose label won't compress lets the popover widen to fit. With the width pinned,
             // those labels truncate instead and the popover stays a constant width.
-            root.widthAnchor.constraint(equalToConstant: 320),
+            safe.widthAnchor.constraint(equalToConstant: 320),
 
-            leftStack.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
-            leftStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
-            leftStack.trailingAnchor.constraint(lessThanOrEqualTo: windowButton.leadingAnchor, constant: -8),
-            titleLabel.heightAnchor.constraint(equalToConstant: 22),
-            backButton.widthAnchor.constraint(equalToConstant: 16),
-            backButton.heightAnchor.constraint(equalToConstant: 22),
+            top.topAnchor.constraint(equalTo: safe.topAnchor, constant: Self.margin),
+            top.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: Self.margin),
+            top.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -Self.margin),
+            top.heightAnchor.constraint(equalToConstant: MenuHeadView.height),
 
-            optionsButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
-            optionsButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor, constant: -1),
-            optionsButton.widthAnchor.constraint(equalToConstant: 24),
-            optionsButton.heightAnchor.constraint(equalToConstant: 24),
-            windowButton.trailingAnchor.constraint(equalTo: optionsButton.leadingAnchor, constant: -10),
-            windowButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor, constant: -1),
-            windowButton.widthAnchor.constraint(equalToConstant: 24),
-            windowButton.heightAnchor.constraint(equalToConstant: 24),
-
-            searchField.topAnchor.constraint(equalTo: leftStack.bottomAnchor, constant: 14),
-            searchField.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            searchField.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-
-            scroll.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 14),
-            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -4),
+            scroll.topAnchor.constraint(equalTo: top.bottomAnchor),        // the margin scrolls, so no shadow is cut
+            scroll.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
 
             doc.topAnchor.constraint(equalTo: clip.topAnchor),
             doc.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
             doc.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
             doc.widthAnchor.constraint(equalTo: clip.widthAnchor),
 
-            contentStack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 4),
-            contentStack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 14),
-            contentStack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -14),
-            contentStack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -10)
+            contentStack.topAnchor.constraint(equalTo: doc.topAnchor, constant: Self.margin),
+            contentStack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: Self.margin),
+            contentStack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -Self.margin),
+            contentStack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -Self.margin)
         ])
         view = root
     }
 
-    /// "Copied /name" confirmation toast (no Undo) shown when you copy from the menu bar.
+    /// "Copied /name", when you copy from the menu bar.
     private func showCopiedToast(_ skill: Skill) {
         guard let pop = view.window else { return }
         let tw = toastWindow ?? ToastWindow()
         toastWindow = tw
-        tw.presentMessage("Copied \(skill.initiator)", icon: "checkmark.circle.fill",
-                          width: view.bounds.width, below: pop)
+        tw.present("Copied \(skill.initiator)", icon: .done, below: pop)
     }
 
     /// The toast lives with the menu — when the popover collapses, so does the toast.
@@ -369,35 +394,46 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
     // Size the popover to fit its content (shrink when few items; cap + scroll when many).
     private func resizeToFit() {
         view.layoutSubtreeIfNeeded()
-        let topChrome: CGFloat = 88      // root top → scroll top (header + search + roomier gaps)
-        let bottomPad: CGFloat = 4       // + the contentStack's 10pt bottom inset = 14, matching the sides
-        let contentArea = contentStack.fittingSize.height + 14   // doc top(4) + bottom(10) insets
-        let maxArea: CGFloat = 430
-        let h = topChrome + min(maxArea, contentArea) + bottomPad
-        preferredContentSize = NSSize(width: 320, height: max(150, h))
+        // The margin above, the line with the name and the search, the margin below, then the rows.
+        let head = Self.margin + MenuHeadView.height + Self.margin
+        let rows = min(430, contentStack.fittingSize.height + Self.margin)
+        preferredContentSize = NSSize(width: 320, height: max(150, head + rows))
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
-        view.window?.makeFirstResponder(searchField)   // focus search, no stray focus glow
+        view.window?.makeFirstResponder(nil)            // or the first button wears the focus ring
         SkillFinder.shared.prewarm()                    // warm the on-device model for a snappy first query
     }
 
-    /// Type a literal Space into Search at the cursor. The status-item button would otherwise
-    /// steal the Space key (NSButton treats Space/Return as a click) and toggle the popover shut,
-    /// so AppDelegate's key monitor swallows Space and calls this instead. If Search isn't already
-    /// focused, claim focus — but that selects all its text, so collapse the selection to the end
-    /// first; otherwise the inserted space would replace everything you'd typed.
-    func insertSpaceInSearch() {
-        if searchField.currentEditor() == nil {
-            view.window?.makeFirstResponder(searchField)
-            if let editor = searchField.currentEditor() as? NSTextView {
-                editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
-            }
+    /// Whoever starts typing is searching: what's typed while the field isn't there opens it. True
+    /// if the key has been used up here.
+    ///
+    /// Space and Return never get past this. The status-item button would take them as a click on
+    /// itself and close the menu.
+    func type(_ event: NSEvent) -> Bool {
+        let editor = view.window?.firstResponder as? NSTextView
+        let held = event.modifierFlags.intersection([.command, .control])
+        if held == .command, event.charactersIgnoringModifiers == "f" {
+            head.open()
+            return true
         }
-        if let editor = searchField.currentEditor() as? NSTextView {
-            editor.insertText(" ", replacementRange: editor.selectedRange())
+        if event.keyCode == 36 { return true }
+        if event.keyCode == 49 {
+            editor?.insertText(" ", replacementRange: editor?.selectedRange() ?? NSRange())
+            return true
         }
+        guard editor == nil, held.isEmpty, let typed = event.characters,
+              typed.unicodeScalars.allSatisfy(CharacterSet.alphanumerics.union(.punctuationCharacters).contains), !typed.isEmpty else { return false }
+        head.open(with: typed)
+        return true
+    }
+
+    /// Escape closes the search first. False if there is none, and the menu closes.
+    func closeSearch() -> Bool {
+        guard head.searching else { return false }
+        head.close()
+        return true
     }
 
     func reload() {
@@ -406,13 +442,8 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let searching = !q.isEmpty
 
-        if searching {
-            backButton.isHidden = true; titleLabel.stringValue = "Search"
-        } else if currentId == folders.rootId {
-            backButton.isHidden = true; titleLabel.stringValue = "Skelf"
-        } else {
-            backButton.isHidden = false; titleLabel.stringValue = folders.node(currentId)?.name ?? ""
-        }
+        let folder = searching || currentId == folders.rootId ? nil : folders.node(currentId)?.name
+        if head.folder != folder { withAnimation(.flow) { head.folder = folder } }
 
         if searching {
             // Global search — SAME scope, fields, and ordering as the main app window
@@ -436,25 +467,28 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
             }
 
             let ordered = matched.filter { $0.enabled } + matched.filter { !$0.enabled }
-            if ordered.isEmpty && foundFolders.isEmpty { addEmpty("Nothing matches.") } else {
-                if !foundFolders.isEmpty { addSection("Folders", foundFolders.map { folderRow($0) }) }
-                if !ordered.isEmpty { addSection("Skills", ordered.map { skillRow($0) }) }
+            if ordered.isEmpty && foundFolders.isEmpty {
+                let words = query.trimmingCharacters(in: .whitespaces)
+                addEmpty(pendingRankQuery != nil ? .searching(words) : .searchNoResults(words))
+            } else {
+                if !foundFolders.isEmpty { addCard(foundFolders.map { folderRow($0) }) }
+                if !ordered.isEmpty { addCard(ordered.map { skillRow($0) }) }
             }
         } else if currentId == folders.rootId {
             let favs = favorites.ordered(store.skills.filter { favorites.isFavorite($0.id) })
             let folderRows = folders.menuBarFolders().map { folderRow($0) }   // only user-opted-in folders
             if favs.isEmpty && folderRows.isEmpty {
-                addEmpty("Nothing pinned to the menu bar yet.\nFavorite a skill, or add a folder via its ⋯ → Add to Menu Bar —\nor search above to copy any skill.")
+                addEmpty(store.skills.isEmpty ? .noSkills : .nothingInMenuBar)
             } else {
-                if !favs.isEmpty { addSection("Favorites", favs.map { skillRow($0) }) }
-                if !folderRows.isEmpty { addSection("Folders", folderRows) }
+                if !favs.isEmpty { addCard(favs.map { skillRow($0) }) }
+                if !folderRows.isEmpty { addCard(folderRows) }
             }
         } else {
             let skills = favorites.ordered(folders.skillIds(in: currentId).compactMap { id in store.skills.first { $0.id == id } })
             let subRows = folders.childFolders(of: currentId).map { folderRow($0) }
-            if skills.isEmpty && subRows.isEmpty { addEmpty("This folder is empty.") } else {
-                if !skills.isEmpty { addSection("Skills", skills.map { skillRow($0) }) }
-                if !subRows.isEmpty { addSection("Folders", subRows) }
+            if skills.isEmpty && subRows.isEmpty { addEmpty(.emptyFolder) } else {
+                if !skills.isEmpty { addCard(skills.map { skillRow($0) }) }
+                if !subRows.isEmpty { addCard(subRows) }
             }
         }
         resizeToFit()
@@ -462,37 +496,19 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
 
     // --- section + card construction ---
 
-    private func addSection(_ title: String, _ rows: [NSView]) {
-        let h = NSTextField(labelWithString: title.uppercased())
-        h.font = .systemFont(ofSize: 10, weight: .semibold)
-        h.textColor = .secondaryLabelColor
-        h.translatesAutoresizingMaskIntoConstraints = false
-        contentStack.addArrangedSubview(h)
+    private func addCard(_ rows: [NSView]) {
         let c = card(rows)
         contentStack.addArrangedSubview(c)
         c.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
-        contentStack.setCustomSpacing(4, after: h)
-        contentStack.setCustomSpacing(14, after: c)
     }
 
-    private func addEmpty(_ text: String) {
-        let l = NSTextField(wrappingLabelWithString: text)
-        l.alignment = .center
-        l.font = .systemFont(ofSize: 11)
-        l.textColor = .tertiaryLabelColor
-        l.translatesAutoresizingMaskIntoConstraints = false
-        let wrap = NSView()
-        wrap.translatesAutoresizingMaskIntoConstraints = false
-        wrap.addSubview(l)
-        NSLayoutConstraint.activate([
-            l.topAnchor.constraint(equalTo: wrap.topAnchor, constant: 44),
-            l.centerXAnchor.constraint(equalTo: wrap.centerXAnchor),
-            l.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 16),
-            l.trailingAnchor.constraint(equalTo: wrap.trailingAnchor, constant: -16),
-            l.bottomAnchor.constraint(equalTo: wrap.bottomAnchor, constant: -10)
-        ])
-        contentStack.addArrangedSubview(wrap)
-        wrap.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+    /// The same empty states as the window, smaller, with even space around them.
+    private func addEmpty(_ kind: EmptyKind) {
+        let host = NSHostingView(rootView: EmptyState(kind: kind, compact: true).padding(.top, 10).padding(.bottom, 14)
+            .frame(maxWidth: .infinity))
+        host.translatesAutoresizingMaskIntoConstraints = false
+        contentStack.addArrangedSubview(host)
+        host.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
     }
 
     private func card(_ rows: [NSView]) -> NSView {
@@ -504,7 +520,7 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         for (i, r) in rows.enumerated() {
             v.addArrangedSubview(r)
             r.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true
-            r.heightAnchor.constraint(equalToConstant: 48).isActive = true
+            r.heightAnchor.constraint(equalToConstant: 46).isActive = true
             if i < rows.count - 1 {
                 let sep = NSBox()
                 sep.boxType = .separator
@@ -517,7 +533,7 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         // Liquid Glass card: the row stack rides inside a glass effect view (rounded via
         // cornerRadius).
         let n = rows.count
-        let h = CGFloat(n * 48 + max(0, n - 1))
+        let h = CGFloat(n * 46 + max(0, n - 1))
         let glass = NSGlassEffectView()
         glass.cornerRadius = 12
         glass.style = .regular
@@ -534,7 +550,7 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
 
     // --- rows ---
 
-    private func makeRow(icon: NSView, title: String, subtitle: String, dim: Bool,
+    private func makeRow(icon: NSView, title: String, note: String?, noteLabel: String? = nil, dim: Bool,
                          trailing: NSView, onBody: @escaping () -> Void) -> ClickableRow {
         let row = ClickableRow()
         row.onClick = onBody
@@ -542,36 +558,36 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         icon.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(icon)
         let t = NSTextField(labelWithString: title)
-        t.font = .systemFont(ofSize: 13, weight: .semibold)
+        t.font = .skelf(13.5)
+        t.allowsExpansionToolTips = true
         t.lineBreakMode = .byTruncatingTail
         t.usesSingleLineMode = true
         t.cell?.truncatesLastVisibleLine = true
         // Yield width and truncate with "…"; never grow the row to fit a long name.
         t.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        if dim { t.textColor = .secondaryLabelColor }
-        let s = NSTextField(labelWithString: subtitle)
-        s.font = .systemFont(ofSize: 11)
-        s.textColor = .secondaryLabelColor
-        s.lineBreakMode = .byTruncatingTail
-        s.usesSingleLineMode = true
-        s.cell?.truncatesLastVisibleLine = true
-        s.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let text = NSStackView(views: [t, s])
-        text.orientation = .vertical
-        text.spacing = 1
-        text.alignment = .leading
-        text.translatesAutoresizingMaskIntoConstraints = false
-        row.addSubview(text)
+        if dim { t.textColor = Theme.quiet }
+        t.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(t)
+        // At the end of the row: how many are in a folder, or that a skill is off.
+        let n = NSTextField(labelWithString: note ?? "")
+        n.font = .skelf(13)
+        n.textColor = Theme.quiet
+        n.setAccessibilityLabel(noteLabel)
+        n.setContentCompressionResistancePriority(.required, for: .horizontal)
+        n.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(n)
         trailing.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(trailing)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 11),
             icon.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
-            text.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            t.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
+            t.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            n.firstBaselineAnchor.constraint(equalTo: t.firstBaselineAnchor),
+            n.trailingAnchor.constraint(equalTo: trailing.leadingAnchor, constant: -8),
             trailing.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -12),
             trailing.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            text.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -8)
+            t.trailingAnchor.constraint(lessThanOrEqualTo: n.leadingAnchor, constant: -8)
         ])
         return row
     }
@@ -581,8 +597,8 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         copyBtn.isBordered = false
         copyBtn.bezelStyle = .regularSquare
         copyBtn.imageScaling = .scaleProportionallyDown
-        copyBtn.image = NSImage(systemSymbolName: "square.on.square", accessibilityDescription: "Copy")
-        copyBtn.contentTintColor = .secondaryLabelColor
+        copyBtn.image = Icon.copy.image(label: "Copy")
+        copyBtn.contentTintColor = Theme.quiet
         copyBtn.toolTip = "Copy \(skill.initiator)"
         copyBtn.target = copyBtn
         copyBtn.action = #selector(ActionButton.fire)
@@ -592,16 +608,15 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         copyBtn.onAction = { [weak self, weak copyBtn] in
             self?.onCopy?(skill)
             self?.showCopiedToast(skill)                                        // toast: "Copied /name"
-            copyBtn?.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "Copied")
-            copyBtn?.contentTintColor = .systemGreen
+            copyBtn?.image = Icon.done.image(label: "Copied")
+            copyBtn?.contentTintColor = Theme.ink
             springPop(copyBtn?.layer, from: 0.4, damping: 10, stiffness: 360)   // the copy confirmation pops, not the menu bar
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                copyBtn?.image = NSImage(systemSymbolName: "square.on.square", accessibilityDescription: "Copy")
-                copyBtn?.contentTintColor = .secondaryLabelColor
+                copyBtn?.image = Icon.copy.image(label: "Copy")
+                copyBtn?.contentTintColor = Theme.quiet
             }
         }
-        let sub = skill.enabled ? skill.initiator : "\(skill.initiator)  ·  off"
-        let row = makeRow(icon: skillThumb(skill), title: skill.name, subtitle: sub, dim: !skill.enabled,
+        let row = makeRow(icon: skillThumb(skill), title: skill.name, note: skill.enabled ? nil : "Off", dim: !skill.enabled,
                           trailing: copyBtn) { [weak self] in self?.onOpen?(skill) }
         return row
     }
@@ -613,10 +628,10 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         t.translatesAutoresizingMaskIntoConstraints = false
         t.widthAnchor.constraint(equalToConstant: 30).isActive = true
         t.heightAnchor.constraint(equalToConstant: 30).isActive = true
-        if let img = ArtStore.shared.cached(skill.id) { t.setImage(img) } else {
+        if let picture = ArtStore.shared.picture(skill.id) { t.setCG(picture) } else {
             t.setCG(SkillArtView.themedImage(skill))
-            ArtStore.shared.fetch(skill) { [weak t] img in
-                guard let t = t, let img = img else { return }; t.setImage(img)
+            ArtStore.shared.fetch(skill) { [weak t] picture in
+                if let picture { t?.setCG(picture) }
             }
         }
         t.alphaValue = skill.enabled ? 1.0 : 0.5
@@ -632,7 +647,7 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         t.heightAnchor.constraint(equalToConstant: 30).isActive = true
         let creator = node.creatorLogin
         if let img = creator.flatMap(AvatarStore.shared.cached) { t.setImage(img) } else {
-            t.setCG(SkillArtView.gradientImage(node.name, monogram: true))
+            t.setCG(SkillArtView.profileImage(node.name))
             guard let creator = creator else { return t }
             AvatarStore.shared.fetch(creator) { [weak t] img in
                 guard let t = t, let img = img else { return }; t.setImage(img)
@@ -643,17 +658,15 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
 
     private func folderRow(_ node: FolderStore.Node) -> NSView {
         let chev = NSImageView()
-        chev.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Open folder")
-        chev.contentTintColor = .tertiaryLabelColor
+        chev.image = Icon.next.image(label: "Open folder")
+        chev.contentTintColor = Theme.muted
         chev.imageScaling = .scaleProportionallyDown
         chev.translatesAutoresizingMaskIntoConstraints = false
         chev.widthAnchor.constraint(equalToConstant: 11).isActive = true
         chev.heightAnchor.constraint(equalToConstant: 14).isActive = true
-        let f = node.folders.count, s = node.skills.count
-        var parts: [String] = []
-        if f > 0 { parts.append("\(f) folder\(f == 1 ? "" : "s")") }
-        parts.append("\(s) skill\(s == 1 ? "" : "s")")
-        let row = makeRow(icon: folderThumb(node), title: node.name, subtitle: parts.joined(separator: " · "),
+        let skills = node.skills.count, subfolders = node.folders.count
+        let row = makeRow(icon: folderThumb(node), title: node.name, note: (skills + subfolders).formatted(),
+                          noteLabel: whatIsInside(skills: skills, folders: subfolders),
                           dim: false, trailing: chev) { [weak self] in self?.enter(node.id) }
         return row
     }
@@ -662,13 +675,13 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         let box = NSView()
         box.wantsLayer = true
         box.layer?.cornerRadius = 7
-        box.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
+        view.effectiveAppearance.performAsCurrentDrawingAppearance { box.layer?.backgroundColor = Theme.raised.cgColor }
         box.translatesAutoresizingMaskIntoConstraints = false
         box.widthAnchor.constraint(equalToConstant: 30).isActive = true
         box.heightAnchor.constraint(equalToConstant: 30).isActive = true
         let iv = NSImageView()
-        iv.image = NSImage(systemSymbolName: "folder.fill", accessibilityDescription: "Folder")
-        iv.contentTintColor = .controlAccentColor
+        iv.image = Icon.folder.image(label: "Folder")
+        iv.contentTintColor = Theme.ink
         iv.imageScaling = .scaleProportionallyDown
         iv.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(iv)
@@ -681,20 +694,24 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
 
     // --- navigation ---
 
-    @objc private func goBack() {
+    private func goBack() {
         if let p = folders.node(currentId)?.parent { currentId = p; reload(); slideContent(from: -38) }
     }
     private func enter(_ id: String) {
         // Entering a folder from search results leaves search behind, so reload() shows the
-        // folder's contents (not the global results) and the field clears.
-        if !query.isEmpty { query = ""; searchField.stringValue = "" }
-        currentId = id; reload(); slideContent(from: 38)
+        // folder's contents (not the global results) and the field closes.
+        currentId = id
+        if head.searching {
+            head.query = ""
+            withAnimation(.flow) { head.searching = false }
+        }
+        reload()
+        slideContent(from: 38)
     }
 
     // Springy directional slide between folder views (drill-in slides from the right, back from the left).
     private func slideContent(from dx: CGFloat) {
-        contentStack.wantsLayer = true
-        guard let layer = contentStack.layer else { return }
+        guard !AppSettings.shared.reduceMotion else { return }
         let slide = CASpringAnimation(keyPath: "transform.translation.x")
         slide.fromValue = dx
         slide.toValue = 0
@@ -702,12 +719,13 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         slide.stiffness = 260
         slide.mass = 1
         slide.duration = slide.settlingDuration
-        layer.add(slide, forKey: "slide")
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0.0
         fade.toValue = 1.0
         fade.duration = 0.22
-        layer.add(fade, forKey: "fade")
+        contentStack.wantsLayer = true
+        contentStack.layer?.add(slide, forKey: "slide")
+        contentStack.layer?.add(fade, forKey: "fade")
     }
     @objc private func openApp() { onOpenApp?() }
 
@@ -732,7 +750,7 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         // ⌘Q and closing the window only tuck Skelf back into the menu bar.
         let quit = NSMenuItem(title: "Quit Completely", action: #selector(quitTapped), keyEquivalent: "")
         quit.target = self; menu.addItem(quit)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: optionsButton.bounds.height + 4), in: optionsButton)
+        menu.popUp(positioning: nil, at: NSPoint(x: top.bounds.maxX - MenuHeadView.height, y: top.bounds.maxY + 6), in: top)
     }
 
     @objc private func refreshTapped() { onRefresh?() }
@@ -746,7 +764,7 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
     @objc private func aboutTapped() {
         let a = NSAlert()
         a.messageText = "Skelf"
-        a.informativeText = "A menu-bar browser for your installed Claude Code skills.\n\n\(store.skills.count) skills installed."
+        a.informativeText = "A menu-bar browser for your installed Claude Code skills.\n\n\(store.skills.count) skills installed.".withoutOrphans
         a.addButton(withTitle: "OK")
         a.runModal()
     }
@@ -772,18 +790,19 @@ final class PopoverListController: NSViewController, NSSearchFieldDelegate {
         }
     }
 
-    func controlTextDidChange(_ obj: Notification) {
-        let new = searchField.stringValue
-        if new != query {                       // a new search invalidates any AI ranking in flight/cached
+    private var lastQuery = ""
+    private func queryChanged() {
+        if query != lastQuery {                 // a new search invalidates any AI ranking in flight/cached
             aiRanked = nil; pendingRankQuery = nil
             rankTask?.cancel(); rankTask = nil
-            if SkillFinder.shared.isAvailable && !new.isEmpty { SkillFinder.shared.prewarm() }
+            if SkillFinder.shared.isAvailable && !query.isEmpty { SkillFinder.shared.prewarm() }
         }
-        query = new
+        lastQuery = query
         // Rebuilding the results (Liquid-Glass cards + layout) is heavy enough that doing it on
         // every keystroke stalls the field editor's redraw, so typed characters appear late.
         // Debounce it: the field updates instantly; the list refreshes a beat after typing pauses.
         searchReloadWork?.cancel()
+        if query.isEmpty { return reload() }
         let work = DispatchWorkItem { [weak self] in self?.reload() }
         searchReloadWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)

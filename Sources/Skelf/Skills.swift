@@ -18,7 +18,7 @@ struct Skill: Hashable {
     let skillPath: String
     let enabled: Bool
     let fileCount: Int
-    let installedAt: String
+    let installedAt: String?
     let dirPath: String
     /// Who made it, when that's known (nil for a local skill).
     var creator: Creator?
@@ -153,6 +153,9 @@ final class SkillStore {
         // 4. Recursively scan common code folders for project-level skills in any repo.
         roots.append(contentsOf: projectRoots())
 
+        // 5. The folders that were added by hand, or by a search of the home folder.
+        for folder in addedFolders { roots.append(contentsOf: self.roots(inAdded: URL(fileURLWithPath: folder))) }
+
         // Keep the order, drop duplicate scan targets, and keep only roots that exist.
         var seen = Set<String>()
         return roots.filter { root in
@@ -160,6 +163,12 @@ final class SkillStore {
             guard seen.insert(path).inserted else { return false }
             return isDirectory(root.installed)
         }
+    }
+
+    /// What an added folder holds: skills of its own, a project's, or both.
+    static func roots(inAdded folder: URL) -> [Root] {
+        let plain = [folder, folder.appendingPathComponent("skills")].map { Root(installed: $0, enabled: nil) }
+        return (skillRoots(in: folder) + plain).filter { !skillNames(in: $0.installed).isEmpty }
     }
 
     /// Both places a folder keeps skills: the installer's `.agents/skills`, then `.claude/skills`
@@ -199,6 +208,11 @@ final class SkillStore {
         return bases
     }
 
+    /// What's built or downloaded into a project, where no project is.
+    static let buildFolders: Set<String> = ["node_modules", ".git", ".build", "build", "DerivedData",
+        "Pods", ".next", "dist", "out", "target", "vendor", ".venv", "venv", ".cache",
+        ".gradle", ".idea", ".svn", "__pycache__", "Carthage", ".swiftpm"]
+
     /// Bounded crawl of common code directories for project skill folders (the `.agents/skills`
     /// installer layout, a plain `.claude/skills`, or both). Skips heavy build/dependency dirs and caps
     /// the work so it stays cheap to run on launch and on every reload.
@@ -209,9 +223,6 @@ final class SkillStore {
                       "work", "repos", "git", "GitHub", "Documents/GitHub"]
             .map { home.appendingPathComponent($0) }
             .filter { isDirectory($0) }
-        let skip: Set<String> = ["node_modules", ".git", ".build", "build", "DerivedData",
-            "Pods", ".next", "dist", "out", "target", "vendor", ".venv", "venv", ".cache",
-            ".gradle", ".idea", ".svn", "__pycache__", "Carthage", ".swiftpm"]
         var roots: [Root] = []
         clones = []
         var seen = Set<String>()
@@ -230,7 +241,7 @@ final class SkillStore {
                 let name = child.lastPathComponent
                 // .claude/.agents are detected from their parent above; never descend into
                 // hidden dirs (keeps the crawl off skill internals, .git, caches, etc.).
-                if name.hasPrefix(".") || skip.contains(name) { continue }
+                if name.hasPrefix(".") || buildFolders.contains(name) { continue }
                 stack.append((child, depth + 1))
             }
         }
@@ -261,7 +272,7 @@ final class SkillStore {
 
     func reload() {
         let fm = FileManager.default
-        let dateFmt = DateFormatter(); dateFmt.dateFormat = "yyyy-MM-dd"
+        let dateFmt = DateFormatter(); dateFmt.dateStyle = .medium; dateFmt.timeStyle = .none
         var byId: [String: Skill] = [:]
         var recorded: [String: Origin] = [:]   // where a skill came from, whichever copy is shown
         let bases = Self.configBases()
@@ -284,7 +295,7 @@ final class SkillStore {
                 let frontmatter = Self.parseFrontmatter(md)
                 let origin = recorded[id] ?? Origin.unrecorded(dir, project: root.project, clones: Self.clones)
                 let files = (try? fm.contentsOfDirectory(atPath: dir.path))?.count ?? 1
-                var installed = "—"
+                var installed: String?
                 if let attrs = try? fm.attributesOfItem(atPath: dir.path), let d = attrs[.modificationDate] as? Date {
                     installed = dateFmt.string(from: d)
                 }
@@ -328,7 +339,7 @@ final class SkillStore {
                     skillPath: plugin.repoSkillPath(dir),
                     enabled: plugin.enabled,
                     fileCount: (try? fm.contentsOfDirectory(atPath: dir.path))?.count ?? 1,
-                    installedAt: plugin.installedAt.map(dateFmt.string(from:)) ?? "—",
+                    installedAt: plugin.installedAt.map(dateFmt.string(from:)),
                     dirPath: dir.path,
                     creator: plugin.creator,
                     plugin: plugin.name,
@@ -352,7 +363,7 @@ final class SkillStore {
                 skillPath: "",
                 enabled: skill.enabled,
                 fileCount: skill.dir.flatMap { try? fm.contentsOfDirectory(atPath: $0.path).count } ?? 0,
-                installedAt: added.map(dateFmt.string(from:)) ?? "—",
+                installedAt: added.map(dateFmt.string(from:)),
                 dirPath: skill.dir?.path ?? "",
                 creator: skill.byAnthropic ? Creator(login: "anthropics") : nil,
                 preinstalled: skill.byAnthropic

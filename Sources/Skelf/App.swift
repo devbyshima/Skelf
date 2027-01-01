@@ -41,8 +41,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // user? Read it now, before our own Apple events fire. Used below to keep a login launch
         // quiet — just the menu-bar icon — when Menu-Bar-Only is on.
         let launchedAtLogin = Self.launchedAsLoginItem()
+        let isFirstLaunch = Onboarding.isDue()
         AppSettings.shared.applyOnLaunch()    // restore Menu-Bar-Only (Dock icon) before the UI shows
         store.reload()
+        SkillPlaces.shared.reload = { [weak self] in self?.foldersChanged() }
+        SkillPlaces.shared.update(store.skills)
         ArtStore.shared.updateAssignment(store.skills.map { $0.id })   // assign a distinct NASA image per skill
         folders.undoManager = undoManager
         folders.syncInstalled(Set(store.skills.map { $0.id }))
@@ -64,6 +67,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             self?.model?.bumpReload(); self?.popoverController?.reload()
         }
         popover.delegate = self
+        // A plain panel under the menu bar, without the arrow. AppKit has no public way to say so; should
+        // it ever drop this one, the arrow is back and nothing else changes.
+        if popover.responds(to: Selector(("setShouldHideAnchor:"))) { popover.setValue(true, forKey: "shouldHideAnchor") }
         setupStatusItem()
         // The system-wide ⌥⌘S hot-key toggles the popover (registers only if the user left it on).
         GlobalHotKey.shared.onFire = { [weak self] in self?.togglePopover(nil) }
@@ -71,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // A login launch in Menu-Bar-Only mode stays as just the menu-bar icon — no window. Any
         // other launch (manual open, or not Menu-Bar-Only) opens the window as before.
         dlog("launch: loginItem=\(launchedAtLogin) menuBarOnly=\(AppSettings.shared.menuBarOnly)")
-        if !(launchedAtLogin && AppSettings.shared.menuBarOnly) { showWindow() }
+        if !(launchedAtLogin && AppSettings.shared.menuBarOnly) { showWindow(onboarding: isFirstLaunch) }
         startWatching()
         // Auto-update: a quick check shortly after launch, then periodically (each call
         // self-throttles to ~once a day and honors the Settings toggle).
@@ -86,7 +92,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             model?.enterFolder(CommandLine.arguments[i + 1])
         }
         if CommandLine.arguments.contains("--popover") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.togglePopover(nil) }
+            openPopoverOnceReady()
+        }
+    }
+
+    /// Right after a launch the menu-bar icon may not have its place yet, and the menu nothing to open from.
+    private func openPopoverOnceReady(tries: Int = 20) {
+        guard tries > 0, !popover.isShown else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, !self.popover.isShown else { return }
+            if let icon = self.statusItem.button?.window, icon.isVisible, icon.frame.minY > 0 { self.togglePopover(nil) }
+            self.openPopoverOnceReady(tries: tries - 1)
         }
     }
 
@@ -151,21 +167,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }) {
             dismissMonitors.append(l)
         }
-        // Key handling for the open popover: Escape closes it; Space/Return are routed to the
-        // Search field ourselves so the status-item button can't steal them (see above) — Space
-        // types a space, Return is a no-op. Every other key passes straight through to the editor.
+        // Key handling for the open popover: Escape closes the search, then the menu. The menu looks at
+        // every other key before the status-item button can steal Space and Return (see above).
         if let k = NSEvent.addLocalMonitorForEvents(matching: [.keyDown], handler: { [weak self] e in
-            guard let self = self, self.popover.isShown else { return e }
-            if e.keyCode == 53 { self.popover.performClose(nil); return nil }   // 53 = Escape → close
-            // Space (49) and Return (36) are "click" keys for an NSButton, so the status-item
-            // button steals them — pressing Space performClicks it and toggles the popover shut
-            // before the keystroke reaches Search. Swallow them unconditionally while the popover
-            // is open, and route Space into the Search field ourselves (Return is a no-op). Every
-            // other key passes straight through to the field editor.
-            if e.keyCode == 49 || e.keyCode == 36 {
-                if e.keyCode == 49 { (self.popover.contentViewController as? PopoverListController)?.insertSpaceInSearch() }
+            guard let self, self.popover.isShown, let menu = self.popoverController else { return e }
+            if e.keyCode == 53 {
+                if !menu.closeSearch() { self.popover.performClose(nil) }
                 return nil
             }
+            if menu.type(e) { return nil }
             return e
         }) {
             dismissMonitors.append(k)
@@ -250,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let helpMenu = NSMenu(title: "Help")
         helpItem.submenu = helpMenu
         helpMenu.addItem(withTitle: "Skelf Help", action: #selector(showHelp), keyEquivalent: "?").target = self
+        helpMenu.addItem(withTitle: "Welcome to Skelf", action: #selector(showOnboarding), keyEquivalent: "").target = self
         NSApp.helpMenu = helpMenu
 
         NSApp.mainMenu = main
@@ -258,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     @objc private func showAbout() {
         let a = NSAlert()
         a.messageText = "Skelf"
-        a.informativeText = "A menu-bar browser for your installed Claude Code skills.\n\n\(store.skills.count) skills installed.\n\nCard art is public-domain imagery courtesy of NASA (images.nasa.gov). Skelf isn’t affiliated with or endorsed by NASA."
+        a.informativeText = "A menu-bar browser for your installed Claude Code skills.\n\n\(store.skills.count) skills installed.\n\nCard art is public-domain imagery courtesy of NASA (images.nasa.gov). Skelf isn’t affiliated with or endorsed by NASA.".withoutOrphans
         a.addButton(withTitle: "OK")
         a.runModal()
     }
@@ -267,13 +278,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     @objc func openSettings() {
         if settingsWindow == nil {
-            // Classic toolbar-tab preferences (icon + label tabs up top, like Finder Settings).
-            // NSTabViewController installs the window toolbar and resizes the window per tab.
-            let tc = SettingsTabController(settings: AppSettings.shared)
-            let w = NSWindow(contentViewController: tc)
+            let host = NSHostingController(rootView: SettingsView(settings: AppSettings.shared))
+            host.sizingOptions = .preferredContentSize
+            host.safeAreaRegions = []                     // the panes run up under the window's buttons
+            let w = NSWindow(contentViewController: host)
             w.title = "Skelf Settings"
-            w.styleMask = [.titled, .closable]            // non-resizable preferences window
-            w.toolbarStyle = .preference                  // centered icon+label tabs
+            w.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]   // one size
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.isMovableByWindowBackground = true
+            w.backgroundColor = Theme.page
             w.isReleasedWhenClosed = false
             settingsWindow = w
         }
@@ -281,6 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // yank a Settings window that's already open (the user may have moved it).
         if settingsWindow?.isVisible != true { settingsWindow?.centerInScreen(window?.screen) }
         settingsWindow?.makeKeyAndOrderFront(nil)
+        settingsWindow?.makeFirstResponder(nil)           // no ring around the first checkbox; Tab brings it
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -303,7 +318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         • Creators with two or more skills get a folder. Make your own with File ▸ New Folder.
         • To delete a skill, use its ⋯ menu or the trash button on its page.
         • Press \(GlobalHotKey.displayString) in any app to open Skelf from the menu bar. You can turn this off in Settings (⌘,).
-        """
+        """.withoutOrphans
         a.addButton(withTitle: "OK")
         a.runModal()
     }
@@ -315,12 +330,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         watcher?.start()
     }
 
+    /// A folder to look in was added or taken away: read them again, and watch those from now on.
+    private func foldersChanged() {
+        reloadFromDisk(auto: false)
+        watcher?.stop()
+        startWatching()
+    }
+
     private func reloadFromDisk(auto: Bool) {
         if !auto { SkillStore.invalidateRootCache() }   // a manual Refresh re-scans for new roots
         let before = store.skills
         store.reload()
         // Claude rewrites its plugin and skill lists often without changing what's in them.
         if auto, store.skills == before { return }
+        SkillPlaces.shared.update(store.skills)
         ArtStore.shared.updateAssignment(store.skills.map { $0.id })
         folders.syncInstalled(Set(store.skills.map { $0.id }))
         verifyAndCategorize()
@@ -376,7 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
-    /// The Skelf mark as a menu-bar template image (vector PDF), falling back to an SF symbol.
+    /// The Skelf mark as a menu-bar template image (vector PDF), falling back to a plain icon.
     ///
     /// The icon ships as a PDF (`skelf-menubar.pdf`, generated from skelf.svg) and is loaded as a
     /// template — the canonical, toolchain-robust way to do a menu-bar icon. Earlier releases
@@ -392,10 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             pdf.isTemplate = true                              // tints to the menu-bar colour, adapts light/dark
             return pdf
         }
-        let fallback = NSImage(systemSymbolName: "square.stack.3d.up.fill", accessibilityDescription: "Skelf")
-            ?? NSImage(size: size)
-        fallback.isTemplate = true
-        return fallback
+        return Icon.layers.image(label: "Skelf")
     }
 
     @objc private func togglePopover(_ sender: Any?) {
@@ -432,6 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         ctrl.prepareForShow()
         ctrl.reload()   // sets preferredContentSize -> popover sizes to fit
         if let button = statusItem.button {
+            popover.appearance = NSApp.effectiveAppearance   // the app's look, not the menu bar's
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             installDismissMonitors()
         }
@@ -456,7 +477,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
-    private func showWindow() {
+    @objc private func showOnboarding() { showWindow(onboarding: true) }
+
+    private func showWindow(onboarding: Bool = false) {
         if window == nil {
             let m = SkelfModel(store: store, favorites: favorites, folders: folders,
                                copySkill: { [weak self] skill in self?.copy(skill) },
@@ -479,6 +502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             // traffic lights float over the banner art, and never show the window title text.
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
+            w.backgroundColor = Theme.page
             w.minSize = NSSize(width: 680, height: 460)
             w.contentMinSize = NSSize(width: 680, height: 460)   // also floor the content size
             w.setContentSize(defaultSize)
@@ -488,6 +512,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             w.isReleasedWhenClosed = false
             w.delegate = self            // for windowWillReturnUndoManager
             window = w
+        }
+        if onboarding {
+            model?.path = []
+            model?.isOnboarding = true
         }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -507,7 +535,7 @@ struct SkelfMain {
             let store = SkillStore()
             store.reload()
             let on = store.skills.filter { $0.enabled }.count
-            print("Skelf — \(store.skills.count) skills (\(on) enabled, \(store.skills.count - on) off)")
+            print("Skelf: \(store.skills.count) skills (\(on) enabled, \(store.skills.count - on) off)")
             let width = store.skills.map(\.initiator.count).max() ?? 0
             for s in store.skills {
                 let mark = s.enabled ? "●" : "○"
@@ -534,6 +562,7 @@ struct SkelfMain {
             exit(0)
         }
 
+        Theme.useOwnAccent()
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

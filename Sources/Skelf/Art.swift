@@ -1,6 +1,7 @@
 // GitHub page verification, creator-avatar + public-domain painting fetching and caching, and art theming helpers.
 
 import AppKit
+import ImageIO
 import SwiftUI
 import Observation
 import QuartzCore
@@ -63,7 +64,7 @@ final class AvatarStore {
     static let shared = AvatarStore()
     private var mem: [String: NSImage] = [:]
     private var failed: Set<String> = []
-    private var inflight: Set<String> = []
+    private var waiters: [String: [(NSImage?) -> Void]] = [:]      // who waits for a picture that's on its way
     private let dir: URL
 
     init() {
@@ -88,21 +89,19 @@ final class AvatarStore {
     func fetch(_ creator: String, completion: @escaping (NSImage?) -> Void) {
         if let i = cached(creator) { completion(i); return }
         if failed.contains(creator) { completion(nil); return }
-        if inflight.contains(creator) { return }   // a fetch is already running
-        guard let url = URL(string: "https://github.com/\(creator).png?size=400") else { completion(nil); return }
-        inflight.insert(creator)
+        if waiters[creator] != nil { waiters[creator]?.append(completion); return }
+        guard let url = URL(string: "https://github.com/\(creator).png?size=460") else { completion(nil); return }
+        waiters[creator] = [completion]
         URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                self.inflight.remove(creator)
-                if let data = data, let img = NSImage(data: data) {
+                let waiting = self.waiters.removeValue(forKey: creator) ?? []
+                let image = data.flatMap(NSImage.init(data:))
+                if let data, let image {
                     try? data.write(to: self.diskURL(creator))
-                    self.mem[creator] = img
-                    completion(img)
-                } else {
-                    self.failed.insert(creator)
-                    completion(nil)
-                }
+                    self.mem[creator] = image
+                } else { self.failed.insert(creator) }
+                waiting.forEach { $0(image) }
             }
         }.resume()
     }
@@ -118,12 +117,22 @@ final class ArtStore {
     static let shared = ArtStore()
     private var pool: [String] = []                            // bundled NASA image URLs (art-map.json)
     private var assignment: [String: Int] = [:]                // skill id → pool index (deduped)
-    private var mem: [String: NSImage] = [:]
+    /// Cut to the shape of a card and decoded, ready to go on the screen.
+    private let ready: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.totalCostLimit = 200 << 20                       // some ninety cards
+        return cache
+    }()
     private var failed: Set<String> = []
-    private var inflight: Set<String> = []
-    private var waiters: [String: [(NSImage) -> Void]] = [:]   // cards awaiting an in-flight download
+    private var waiters: [String: [(CGImage?) -> Void]] = [:]  // cards awaiting a picture that's on its way
+    private let work: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 4
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
     // Bump when the art SOURCE changes so stale on-disk caches are wiped once on upgrade.
-    private static let cacheVersion = 5
+    private static let cacheVersion = 6
     private static let cacheVersionKey = "artCacheVersion"
     private let dir: URL
 
@@ -171,7 +180,7 @@ final class ArtStore {
 
     /// Forget every downloaded image (memory + disk) so the next view re-fetches it.
     func clearCache() {
-        mem.removeAll(); failed.removeAll(); inflight.removeAll(); waiters.removeAll()
+        ready.removeAllObjects(); failed.removeAll(); waiters.removeAll()
         if let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
             for f in files { try? FileManager.default.removeItem(at: f) }
         }
@@ -179,7 +188,7 @@ final class ArtStore {
 
     /// Forget one skill's image, once the skill is deleted.
     func forget(_ id: String) {
-        mem[id] = nil
+        ready.removeObject(forKey: id as NSString)
         try? FileManager.default.removeItem(at: diskURL(id))
     }
 
@@ -187,98 +196,142 @@ final class ArtStore {
         dir.appendingPathComponent(id.replacingOccurrences(of: "/", with: "_") + ".img")
     }
 
-    /// Synchronous cache hit for already-downloaded CC art; nil if not (yet) available or if
-    /// the user turned painting covers off (then cards use the generated art).
-    func cached(_ id: String) -> NSImage? {
-        guard AppSettings.shared.usePaintings else { return nil }
-        if let i = mem[id] { return i }
-        if let i = NSImage(contentsOf: diskURL(id)) { mem[id] = i; return i }
-        return nil
+    /// The skill's picture as a card shows it, if it can be drawn this moment. Nothing with space
+    /// pictures turned off: then cards use the generated art.
+    func picture(_ id: String) -> CGImage? {
+        AppSettings.shared.usePaintings ? ready.object(forKey: id as NSString) : nil
     }
 
-    /// Resolve + download the skill's assigned NASA image; calls back on main with the image
-    /// (or nil — caller keeps the generated themed fallback). Call on main.
-    func fetch(_ skill: Skill, completion: @escaping (NSImage?) -> Void) {
+    /// Whether the picture has been downloaded, so `fetch` will have it in the blink of an eye.
+    func isHere(_ id: String) -> Bool {
+        AppSettings.shared.usePaintings && FileManager.default.fileExists(atPath: diskURL(id).path)
+    }
+
+    /// The whole picture at its full size, for a page's banner and for looking at it.
+    func whole(_ id: String) -> NSImage? {
+        AppSettings.shared.usePaintings ? NSImage(contentsOf: diskURL(id)) : nil
+    }
+
+    /// Gets the skill's picture ready, downloading it first if need be; calls back on main with the
+    /// picture (or nil: the caller keeps the generated themed fallback). Call on main.
+    func fetch(_ skill: Skill, completion: @escaping (CGImage?) -> Void) {
         guard AppSettings.shared.usePaintings else { completion(nil); return }   // generated art only
         let id = skill.id
-        if let i = cached(id) { completion(i); return }
-        if failed.contains(id) { completion(nil); return }
-        guard let urlStr = poolURL(for: id) else { completion(nil); return }
-        // Queue this card's callback — every card awaiting the same in-flight image is
-        // notified when it lands (NSCollectionView recycles cells, so the card that started
-        // the download is often gone by the time it finishes).
-        waiters[id, default: []].append { completion($0) }
-        if inflight.contains(id) { return }
-        inflight.insert(id)
-        download(Self.sizedURLs(urlStr), 0) { [weak self] img, data in
-            guard let self = self else { return }
-            if let img = img, let data = data { try? data.write(to: self.diskURL(id)); self.mem[id] = img }
-            self.inflight.remove(id)
-            let cbs = self.waiters.removeValue(forKey: id) ?? []
-            if let img = img { cbs.forEach { $0(img) } } else { self.failed.insert(id) }
+        if let picture = picture(id) { completion(picture); return }
+        // Every card waiting for the same picture hears of it: cells are recycled, so the one that
+        // asked first is often gone by the time it's there.
+        waiters[id, default: []].append(completion)
+        guard waiters[id]?.count == 1 else { return }
+        if isHere(id) { return prepare(id) }
+        guard !failed.contains(id), let url = poolURL(for: id) else { return hand(nil, to: id) }
+        download(Self.sizedURLs(url), 0) { [weak self] data in
+            guard let self else { return }
+            guard let data, (try? data.write(to: self.diskURL(id))) != nil else {
+                self.failed.insert(id)
+                return self.hand(nil, to: id)
+            }
+            self.prepare(id)
         }
     }
 
-    // NASA asset sizes: try large → medium → small → orig → the stored URL, so a missing size
-    // still resolves to a real raster image.
+    private func prepare(_ id: String) {
+        let file = diskURL(id)
+        work.addOperation { [weak self] in
+            let picture = Self.cut(file)
+            DispatchQueue.main.async {
+                if let picture { self?.ready.setObject(picture, forKey: id as NSString, cost: picture.bytesPerRow * picture.height) }
+                self?.hand(picture, to: id)
+            }
+        }
+    }
+    private func hand(_ picture: CGImage?, to id: String) {
+        waiters.removeValue(forKey: id)?.forEach { $0(picture) }
+    }
+
+    /// The middle of a picture in the shape of a card, as many pixels as the largest card has on a
+    /// Retina display. Scaling a picture down here, and well, is what keeps its stars from flickering
+    /// and its decoding from holding up the window.
+    private static func cut(_ file: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = facts[kCGImagePropertyPixelWidth] as? CGFloat, let h = facts[kCGImagePropertyPixelHeight] as? CGFloat, w > 1, h > 1 else { return nil }
+        let most = CGSize(width: 680, height: (680 * CardFlowLayout.aspect).rounded())
+        let scale = min(1, max(most.width / w, most.height / h))      // never larger than it is
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: (max(w, h) * scale).rounded(.up)
+        ]
+        guard let whole = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let size = CGSize(width: whole.width, height: whole.height)
+        let width = min(most.width, size.width, (size.height / CardFlowLayout.aspect).rounded(.down))
+        let card = CGSize(width: width, height: (width * CardFlowLayout.aspect).rounded(.down))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: Int(card.width), height: Int(card.height), bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        let fill = max(card.width / size.width, card.height / size.height)
+        let drawn = CGSize(width: size.width * fill, height: size.height * fill)
+        context.draw(whole, in: CGRect(x: (card.width - drawn.width) / 2, y: (card.height - drawn.height) / 2, width: drawn.width, height: drawn.height))
+        return context.makeImage()
+    }
+
+    // The list names each picture at its best size. Should that one be gone, NASA's others follow.
     private static func sizedURLs(_ url: String) -> [String] {
         guard let tilde = url.range(of: "~", options: .backwards) else { return [url] }
         let base = String(url[..<tilde.lowerBound])
-        return [base + "~large.jpg", base + "~medium.jpg", base + "~small.jpg", base + "~orig.jpg", url]
+        return [url] + ["~large.jpg", "~orig.jpg", "~medium.jpg"].map { base + $0 }.filter { $0 != url }
     }
 
-    private func download(_ urls: [String], _ i: Int, _ done: @escaping (NSImage?, Data?) -> Void) {
-        guard i < urls.count, let url = URL(string: urls[i]) else { done(nil, nil); return }
+    private func download(_ urls: [String], _ i: Int, _ done: @escaping (Data?) -> Void) {
+        guard i < urls.count, let url = URL(string: urls[i]) else { done(nil); return }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.setValue("Skelf/\(skelfShortVersion) (https://github.com/devbyshima/Skelf)", forHTTPHeaderField: "User-Agent")
-        // The completion runs on a background queue — decode there (NASA images can be large;
-        // skip multi-hundred-MB masters) and hop to main only with the finished image.
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
-            let ok = (resp as? HTTPURLResponse)?.statusCode == 200
-            if ok, let data = data, data.count < 12_000_000, let img = NSImage(data: data), img.size.width > 1 {
-                DispatchQueue.main.async { done(img, data) }
-            } else {
-                DispatchQueue.main.async { self?.download(urls, i + 1, done) }
+            // Skip multi-hundred-MB masters, and whatever isn't a picture.
+            let good = (resp as? HTTPURLResponse)?.statusCode == 200 && (data?.count ?? 0) < 12_000_000
+                && data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.map(CGImageSourceGetCount) ?? 0 > 0
+            DispatchQueue.main.async {
+                if good { done(data) } else { self?.download(urls, i + 1, done) }
             }
         }.resume()
     }
 }
 
-// Pick a purpose-matched SF Symbol for a skill's generated fallback art, by scanning its
+// Pick a purpose-matched icon for a skill's generated fallback art, by scanning its
 // name/category/description for evocative keywords.
-func artSymbol(for skill: Skill) -> String {
+func artIcon(for skill: Skill) -> Icon {
     let hay = (skill.name + " " + skill.category + " " + skill.description).lowercased()
-    let table: [(String, String)] = [
-        ("animation", "play.circle"), ("animate", "play.circle"), ("motion", "wind"), ("spring", "wind"),
-        ("sound", "waveform"), ("audio", "waveform"), ("voice", "waveform"),
-        ("icon", "square.grid.2x2"), ("morph", "square.on.square.dashed"),
-        ("test", "checkmark.seal"), ("tdd", "checkmark.seal"), ("qa", "checkmark.seal"),
-        ("bug", "ladybug"), ("diagnos", "stethoscope"), ("debug", "ladybug"),
-        ("refactor", "wand.and.stars"), ("architecture", "building.columns"), ("scaffold", "square.stack.3d.up"),
-        ("design", "paintbrush"), ("interface", "rectangle.3.group"), ("ui", "rectangle.3.group"),
-        ("prototype", "scribble.variable"), ("sketch", "scribble.variable"),
-        ("domain", "cube"), ("model", "cube"), ("language", "character.bubble"),
-        ("prd", "doc.text"), ("article", "doc.richtext"), ("writing", "pencil.line"), ("write", "pencil.line"),
-        ("issue", "tray.full"), ("triage", "tray.and.arrow.down"), ("handoff", "arrow.left.arrow.right"),
-        ("git", "arrow.triangle.branch"), ("merge", "arrow.triangle.merge"), ("commit", "arrow.triangle.branch"),
-        ("review", "checklist"), ("decision", "signpost.right"), ("map", "map"),
-        ("teach", "graduationcap"), ("grill", "flame"), ("ask", "bubble.left.and.bubble.right"),
-        ("interview", "bubble.left.and.bubble.right"), ("docs", "books.vertical"),
-        ("obsidian", "square.stack"), ("vault", "lock.square"), ("market", "megaphone"),
-        ("human", "person.and.background.dotted"), ("caveman", "figure.walk"), ("zoom", "magnifyingglass"),
-        ("pre-commit", "checkmark.shield"), ("guardrail", "shield.lefthalf.filled"),
-        ("shoehorn", "shippingbox"), ("migrate", "arrow.up.forward.square"),
-        ("principle", "list.number"), ("fragment", "puzzlepiece"), ("shape", "scribble"),
-        ("beat", "metronome"), ("ubiquitous", "character.bubble"), ("exercise", "figure.run")
+    let table: [(String, Icon)] = [
+        ("animation", .play), ("animate", .play), ("motion", .wind), ("spring", .wind),
+        ("sound", .sound), ("audio", .sound), ("voice", .sound),
+        ("icon", .grid), ("morph", .layersDashed),
+        ("test", .seal), ("tdd", .seal), ("qa", .seal),
+        ("bug", .bug), ("diagnos", .stethoscope), ("debug", .bug),
+        ("refactor", .wand), ("architecture", .columns), ("scaffold", .layers),
+        ("design", .brush), ("interface", .layout), ("ui", .layout),
+        ("prototype", .scribble), ("sketch", .scribble),
+        ("domain", .box), ("model", .box), ("language", .language),
+        ("prd", .document), ("article", .newspaper), ("writing", .pen), ("write", .pen),
+        ("issue", .inbox), ("triage", .inboxDown), ("handoff", .swap),
+        ("git", .branch), ("merge", .merge), ("commit", .branch),
+        ("review", .checklist), ("decision", .signpost), ("map", .map),
+        ("teach", .graduation), ("grill", .flame), ("ask", .chat),
+        ("interview", .chat), ("docs", .notebook),
+        ("obsidian", .layers), ("vault", .lock), ("market", .megaphone),
+        ("human", .user), ("caveman", .walk), ("zoom", .search),
+        ("pre-commit", .shieldCheck), ("guardrail", .shield),
+        ("shoehorn", .package), ("migrate", .external),
+        ("principle", .numbers), ("fragment", .puzzle), ("shape", .shapes),
+        ("beat", .timer), ("ubiquitous", .language), ("exercise", .dumbbell)
     ]
-    for (kw, sym) in table where hay.contains(kw) { return sym }
+    for (word, icon) in table where hay.contains(word) { return icon }
     // category-based default, else a generic spark
     switch skill.category.lowercased() {
-    case "engineering": return "hammer"
-    case "productivity": return "bolt"
-    case "in-progress": return "hourglass"
-    case "deprecated": return "archivebox"
-    default: return "sparkles"
+    case "engineering": return .hammer
+    case "productivity": return .bolt
+    case "in-progress": return .hourglass
+    case "deprecated": return .archive
+    default: return .sparkles
     }
 }
-

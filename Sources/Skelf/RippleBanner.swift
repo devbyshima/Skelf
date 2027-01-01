@@ -56,14 +56,6 @@ private struct RippleArt: View {
                         isEnabled: active
                     )
                 }
-                // Legibility scrim — darkest at the bottom, for the name/status labels.
-                LinearGradient(stops: [
-                    .init(color: .black.opacity(0.92), location: 0.0),
-                    .init(color: .black.opacity(0.80), location: 0.32),
-                    .init(color: .black.opacity(0.30), location: 0.58),
-                    .init(color: .clear, location: 1.0)
-                ], startPoint: .bottom, endPoint: .top)
-                .allowsHitTesting(false)
             }
             .frame(width: size.width, height: size.height)
             .contentShape(.rect)
@@ -78,6 +70,8 @@ private struct RippleArt: View {
 final class RippleBannerView: NSView {
     let rippleModel = RippleArtModel()
     var onClick: (() -> Void)?                          // fired after the click ripple is kicked off
+    /// Told whether a new picture is light along the top, where the window's buttons are, and at the foot.
+    var onPicture: (((top: Bool, foot: Bool)) -> Void)?
     private var host: NSHostingView<RippleArt>!
 
     override init(frame frameRect: NSRect) {
@@ -99,10 +93,14 @@ final class RippleBannerView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     // Drop-in for the calls the detail used on SkillArtView.
-    func setAvatar(_ image: NSImage) { rippleModel.image = image }
+    func setAvatar(_ image: NSImage) {
+        rippleModel.image = image
+        guard let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        onPicture?(SkillArtView.lightness(of: picture, aspect: 0.2))
+    }
     func setThemedFallback(_ skill: Skill) {
         let cg = SkillArtView.themedImage(skill)
-        rippleModel.image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        setAvatar(NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)))
     }
     func ripple() { rippleModel.ripple() }
 }
