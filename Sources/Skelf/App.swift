@@ -193,6 +193,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         popoverController?.dismissToast()
     }
 
+    func applicationDidBecomeActive(_ n: Notification) { AppSettings.shared.readLaunchAtLogin() }
+
     // Switching to another app dismisses the popover too (matches the old transient behavior).
     func applicationDidResignActive(_ n: Notification) {
         if popover.isShown { popover.performClose(nil) }

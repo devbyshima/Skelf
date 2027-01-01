@@ -49,7 +49,7 @@ func centerScale(_ layer: CALayer, _ s: CGFloat) -> CATransform3D {
 
 // A springy "pop" — squash to `from`, then overshoot back to rest (12-principles squash & stretch).
 func springPop(_ layer: CALayer?, from: CGFloat = 0.9, damping: CGFloat = 11, stiffness: CGFloat = 320, mass: CGFloat = 0.85) {
-    guard let layer = layer, layer.bounds.width > 1, !AppSettings.shared.reduceMotion else { return }
+    guard let layer = layer, layer.bounds.width > 1, !AppSettings.shared.isCalm else { return }
     let a = CASpringAnimation(keyPath: "transform")
     a.fromValue = centerScale(layer, from)
     a.toValue = CATransform3DIdentity
@@ -164,6 +164,12 @@ final class AppSettings {
             applyingLogin = false
         }
     }
+    /// It can be turned on and off in System Settings, too.
+    func readLaunchAtLogin() {
+        applyingLogin = true
+        if launchAtLogin != LoginItem.isOn { launchAtLogin = LoginItem.isOn }
+        applyingLogin = false
+    }
     /// Run from the menu bar with no Dock icon (activation policy .accessory).
     var menuBarOnly: Bool {
         didSet { UserDefaults.standard.set(menuBarOnly, forKey: Keys.menuBarOnly); applyMenuBarOnly() }
@@ -171,6 +177,8 @@ final class AppSettings {
     var playSounds: Bool { didSet { if playSounds != Sound.enabled { Sound.setEnabled(playSounds) } } }
     /// Honor reduced-motion: skip the spring/pop animations.
     var reduceMotion: Bool { didSet { UserDefaults.standard.set(reduceMotion, forKey: Keys.reduceMotion) } }
+    /// Whether things stay still: asked for here, or in the system's own settings.
+    var isCalm: Bool { reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     /// Show museum paintings on cards (off → the generated themed art only, fully offline).
     var usePaintings: Bool {
         didSet {

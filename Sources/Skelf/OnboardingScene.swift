@@ -173,7 +173,7 @@ final class OnboardingWorld {
         aim()
         if step == .copy {
             if let flyer, flying == .waiting, clock > 0.55 { flying = .off; self.fly(flyer) }
-            let letters = Int((clock - 1.15) / 0.07)
+            let letters = min(max(Int((clock - 1.15) / 0.07), 0), prompt.command.count)
             if letters != typed { typed = letters; moving = prompt.type(letters) || moving }
             moving = moving || letters < prompt.command.count
         }
@@ -183,7 +183,10 @@ final class OnboardingWorld {
     /// Puts everything where it's going at once, for whoever asked for less motion.
     func settle() {
         for body in bodies { body.settle() }
-        prompt.type(.max)
+        flying = .off
+        clock = 1.15 + Double(prompt.command.count) * 0.07 + 1
+        typed = prompt.command.count
+        prompt.type(typed)
         aim()
     }
 

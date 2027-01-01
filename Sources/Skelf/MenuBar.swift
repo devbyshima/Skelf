@@ -711,7 +711,7 @@ final class PopoverListController: NSViewController {
 
     // Springy directional slide between folder views (drill-in slides from the right, back from the left).
     private func slideContent(from dx: CGFloat) {
-        guard !AppSettings.shared.reduceMotion else { return }
+        guard !AppSettings.shared.isCalm else { return }
         let slide = CASpringAnimation(keyPath: "transform.translation.x")
         slide.fromValue = dx
         slide.toValue = 0

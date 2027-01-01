@@ -125,7 +125,7 @@ struct OnboardingView: View {
     private var switches: [Setting] {
         [Setting(icon: .keyboard, title: "Open with \(GlobalHotKey.displayString)", isOn: $settings.globalHotKey),
          Setting(icon: .login, title: "Launch at Login", isOn: $settings.launchAtLogin),
-         SkillFinder.shared.isAvailable
+         SkillFinder.shared.isSupported
             ? Setting(icon: .sparkles, title: "Apple Intelligence", isOn: $settings.useAIFeatures)
             : Setting(icon: .volume, title: "Play Sounds", isOn: $settings.playSounds)]
     }

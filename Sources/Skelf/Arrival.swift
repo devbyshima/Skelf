@@ -44,7 +44,7 @@ enum Arrival {
             rise.toValue = CATransform3DIdentity
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0
-            fade.toValue = 1
+            fade.toValue = layer.opacity
             for part in [rise, fade] {
                 part.duration = settling
                 part.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)

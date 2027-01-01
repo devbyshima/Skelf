@@ -18,7 +18,15 @@ production. `## [Unreleased]` is what's on the branch but not yet tagged. See
 
 - **Launch at Login** refused to turn on when another copy of Skelf, in another folder, was the one
   macOS opened at login. Skelf now takes that copy off the list first. When you turned Skelf off in
-  System Settings, the switch takes you there, since only you can allow it again.
+  System Settings, the switch takes you there, since only you can allow it again. When you come back the
+  switch shows what you chose.
+- Opening a skill or a folder from the menu bar leaves the welcome, which used to stay in front of it.
+- Turning **Apple Intelligence** off also takes its card off skills it had described before, and its
+  switch in the welcome stays where it is.
+- **Reduce Motion** in System Settings now keeps the cards, the banner and the welcome still, too.
+- The card of a skill that is off no longer flashes bright while cards move.
+- **Download Pictures Again** brings back every picture, and a damaged one is downloaded anew.
+- The Terminal command shown when a plugin can't be uninstalled works when it's copied.
 
 ## [2.0.0] - 2027-01-01
 

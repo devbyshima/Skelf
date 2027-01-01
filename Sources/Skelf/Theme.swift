@@ -117,8 +117,7 @@ extension Animation {
     /// How glass moves: it flows to where it goes and gives a little when it gets there. Nil for
     /// whoever asked for less motion, in Skelf's settings or the system's.
     static var flow: Animation? {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || AppSettings.shared.reduceMotion
-            ? nil : .spring(duration: 0.45, bounce: 0.26)
+        AppSettings.shared.isCalm ? nil : .spring(duration: 0.45, bounce: 0.26)
     }
 }
 

@@ -14,7 +14,7 @@ import AppKit
     private var token = 0
 
     func ripple(unit: CGPoint = CGPoint(x: 0.5, y: 0.5)) {
-        guard !AppSettings.shared.reduceMotion else { return }
+        guard !AppSettings.shared.isCalm else { return }
         unitOrigin = unit
         let now = Date()
         rippleStart = now

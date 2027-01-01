@@ -285,7 +285,7 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
     override func viewDidLoad() {
         super.viewDidLoad()
         // Straight from the onboarding the cards arrive in a way of their own.
-        isArriving = model.isArriving && !AppSettings.shared.reduceMotion
+        isArriving = model.isArriving && !AppSettings.shared.isCalm
         model.isArriving = false
         if isArriving { collectionView.alphaValue = 0 } else { entranceDeadline = Date().addingTimeInterval(0.5) }
         reload()
@@ -339,21 +339,21 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
                         forRepresentedObjectAt indexPath: IndexPath) {
         if let card = item.view as? CardRootView {
             card.settle()
-            card.hold(cv.inLiveResize && !AppSettings.shared.reduceMotion, animated: false)
+            card.hold(cv.inLiveResize && !AppSettings.shared.isCalm, animated: false)
         }
-        guard Date() < entranceDeadline, !AppSettings.shared.reduceMotion,
+        guard Date() < entranceDeadline, !AppSettings.shared.isCalm,
               let l = item.view.layer, l.bounds.width > 1 else { return }
         let delay = min(Double(indexPath.item), 11) * 0.028           // ≤ 50ms/item; capped total
         let start = CATransform3DTranslate(centerScale(l, 0.95), 0, 14, 0)
         let tA = CABasicAnimation(keyPath: "transform"); tA.fromValue = start; tA.toValue = CATransform3DIdentity
-        let oA = CABasicAnimation(keyPath: "opacity"); oA.fromValue = 0; oA.toValue = 1
+        let oA = CABasicAnimation(keyPath: "opacity"); oA.fromValue = 0; oA.toValue = l.opacity
         for a in [tA, oA] {
             a.duration = 0.36
             a.timingFunction = CAMediaTimingFunction(name: .easeOut)
             a.beginTime = CACurrentMediaTime() + delay
             a.fillMode = .backwards                                    // hold hidden until the stagger delay
         }
-        l.transform = CATransform3DIdentity; l.opacity = 1            // resting state (safe if interrupted)
+        l.transform = CATransform3DIdentity                            // resting state (safe if interrupted)
         l.add(tA, forKey: "entranceT"); l.add(oA, forKey: "entranceO")
     }
 
@@ -373,7 +373,7 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
 
     private func cardsPlaced(_ layout: CardFlowLayout) {
         let scrolled = keepPlace(layout)
-        guard let before = layout.takeBefore(), hasOpened, view.window != nil, !AppSettings.shared.reduceMotion else { return }
+        guard let before = layout.takeBefore(), hasOpened, view.window != nil, !AppSettings.shared.isCalm else { return }
         // How far into its rows a card is, which begin again after a title.
         func place(_ ip: IndexPath) -> Int {
             var count = ip.item, section = ip.section
@@ -430,7 +430,7 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource,
 
     private func hold(_ on: Bool) {
         CardSizer.shared.isHeld = on
-        guard !AppSettings.shared.reduceMotion, let window = view.window else { return }
+        guard !AppSettings.shared.isCalm, let window = view.window else { return }
         // The edge that's being pulled is the one the pointer is at.
         let pointer = window.mouseLocationOutsideOfEventStream, width = max(view.bounds.width, 1)
         let fromRight = pointer.x > width / 2
