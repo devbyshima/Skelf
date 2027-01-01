@@ -103,15 +103,15 @@ The skills in the pictures are [Matt Pocock's](https://github.com/mattpocock/ski
 <br>
 
 ## <img src="https://api.iconify.design/lucide/rocket.svg?color=%23707070" width="20" height="20">&nbsp; Getting Started
-You need a Mac on macOS 26 or later. Download `Skelf.dmg` from the [latest release](https://github.com/devbyshima/Skelf/releases/latest), open it and drag Skelf into Applications.
+You need a Mac on macOS 26 or later. Download `Skelf.dmg` from the [latest release](https://github.com/devbyshima/skelf/releases/latest), open it and drag Skelf into Applications.
 
 macOS stops Skelf the first time, as it isn't signed with an Apple Developer ID. Go to **System Settings ▸ Privacy & Security**, click **Open Anyway**, then **Open**. You do this once, and Skelf keeps itself up to date from there.
 
 To build it from source instead, you need Xcode 26 or later:
 
 ```bash
-git clone https://github.com/devbyshima/Skelf.git
-cd Skelf
+git clone https://github.com/devbyshima/skelf.git
+cd skelf
 ./build.sh
 open Skelf.app
 ```

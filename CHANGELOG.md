@@ -243,15 +243,15 @@ production. `## [Unreleased]` is what's on the branch but not yet tagged. See
 - Restructured from a single source file into focused files under `Sources/Skelf/`, added a
   SwiftPM `Package.swift` (opens in Xcode / `swift build`), CI, SwiftLint, and contributor docs.
 
-[Unreleased]: https://github.com/devbyshima/Skelf/compare/v2.0.0...HEAD
-[2.0.0]: https://github.com/devbyshima/Skelf/releases/tag/v2.0.0
-[1.5.3]: https://github.com/devbyshima/Skelf/releases/tag/v1.5.3
-[1.5.2]: https://github.com/devbyshima/Skelf/releases/tag/v1.5.2
-[1.5.1]: https://github.com/devbyshima/Skelf/releases/tag/v1.5.1
-[1.5.0]: https://github.com/devbyshima/Skelf/releases/tag/v1.5.0
-[1.4.0]: https://github.com/devbyshima/Skelf/releases/tag/v1.4.0
-[1.3.0]: https://github.com/devbyshima/Skelf/releases/tag/v1.3.0
-[1.2.0]: https://github.com/devbyshima/Skelf/releases/tag/v1.2.0
-[1.1.0]: https://github.com/devbyshima/Skelf/releases/tag/v1.1.0
-[1.0.1]: https://github.com/devbyshima/Skelf/releases/tag/v1.0.1
-[1.0.0]: https://github.com/devbyshima/Skelf/releases/tag/v1.0.0
+[Unreleased]: https://github.com/devbyshima/skelf/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/devbyshima/skelf/releases/tag/v2.0.0
+[1.5.3]: https://github.com/devbyshima/skelf/releases/tag/v1.5.3
+[1.5.2]: https://github.com/devbyshima/skelf/releases/tag/v1.5.2
+[1.5.1]: https://github.com/devbyshima/skelf/releases/tag/v1.5.1
+[1.5.0]: https://github.com/devbyshima/skelf/releases/tag/v1.5.0
+[1.4.0]: https://github.com/devbyshima/skelf/releases/tag/v1.4.0
+[1.3.0]: https://github.com/devbyshima/skelf/releases/tag/v1.3.0
+[1.2.0]: https://github.com/devbyshima/skelf/releases/tag/v1.2.0
+[1.1.0]: https://github.com/devbyshima/skelf/releases/tag/v1.1.0
+[1.0.1]: https://github.com/devbyshima/skelf/releases/tag/v1.0.1
+[1.0.0]: https://github.com/devbyshima/skelf/releases/tag/v1.0.0

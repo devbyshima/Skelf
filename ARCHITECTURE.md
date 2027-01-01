@@ -1,6 +1,6 @@
 # The Skelf Architecture
 
-<https://github.com/devbyshima/Skelf>
+<https://github.com/devbyshima/skelf>
 
 ## Introduction
 
