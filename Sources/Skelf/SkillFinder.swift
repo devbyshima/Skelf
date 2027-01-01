@@ -103,7 +103,7 @@ final class SkillFinder {
             """
             You match a developer's task to the right tool from a fixed catalog of "skills".
             You receive the task and a catalog where each line is `id | name | summary`.
-            Return the ids — copied EXACTLY from the catalog — of the skills that best
+            Return the ids, copied EXACTLY from the catalog, of the skills that best
             accomplish the task, most relevant first, at most 8, omitting any that don't
             clearly fit. The catalog is the ONLY source of truth: never invent an id that is
             not present, and don't rely on outside knowledge of tools.
@@ -117,9 +117,12 @@ final class SkillFinder {
     struct SkillSummary: Equatable {
         @Guide(description: "One plain, jargon-light sentence on what this skill does.")
         var whatItDoes: String
-        @Guide(description: "The situation it's best for, as a short lowercase phrase — e.g. \"reviewing SwiftUI code\" or \"debugging shader performance\". Not a full sentence; do not start with \"When\".")
+        @Guide(description: "The situation it's best for, as a short lowercase phrase, such as \"reviewing SwiftUI code\" or \"debugging shader performance\". Not a full sentence; do not start with \"When\".")
         var whenToUse: String
     }
+
+    /// The summary of a skill that has one already.
+    func knownSummary(for skill: Skill) -> SkillSummary? { summaryCache[skill.id] }
 
     /// A plain-English summary of a skill, generated once and cached. Returns nil when the
     /// model is unavailable or generation fails (the detail view then shows just the raw
@@ -139,7 +142,7 @@ final class SkillFinder {
                     You explain developer tools plainly. Given a tool's name and its raw
                     description, write a crisp, concrete explanation in everyday language.
                     Keep each field to one sentence and don't invent capabilities the
-                    description doesn't mention.
+                    description doesn't mention. Never use dashes as punctuation.
                     """
                 }
                 let response = try await session.respond(

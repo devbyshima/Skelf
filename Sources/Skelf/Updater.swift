@@ -132,11 +132,9 @@ enum Updater {
     // MARK: - Prompt
 
     private static func promptUpdate(_ rel: Release) {
-        let notes = rel.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         UpdateWindowController.shared.present(
-            currentVersion: skelfShortVersion,
             newVersion: rel.version,
-            notes: notes.isEmpty ? "A new version of Skelf is available. It will download, verify, and relaunch." : notes,
+            notes: rel.notes,
             onInstall: { startDownload(rel) },
             onSkip: { UserDefaults.standard.set(rel.version, forKey: skipVersionKey) },
             onOpenPage: { NSWorkspace.shared.open(rel.page) }
@@ -282,7 +280,7 @@ enum Updater {
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
         a.messageText = title
-        a.informativeText = message
+        a.informativeText = message.withoutOrphans
         a.addButton(withTitle: "OK")
         a.runModal()
     }

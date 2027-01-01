@@ -1,200 +1,149 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Resources/AppIcon/Skelf-iOS-Default-128@2x.png" />
+    <img src="Resources/AppIcon/Skelf-iOS-Dark-128@2x.png" width="96" alt="Skelf" />
+  </picture>
+</p>
+
+<h1 align="center">Skelf</h1>
+
+<p align="center">
+  <b>All your Claude skills in one place, in the Mac menu bar</b>
+</p>
+<p align="center">
+  Skelf finds the skills installed on your Mac, shows each one as a card, and copies its command to paste into Claude.
+</p>
+
 <div align="center">
 
-<img src="Resources/AppIcon/Skelf-iOS-Default-128@2x.png" width="120" alt="Skelf app icon">
-
-# Skelf
-
-**A native macOS menu-bar app for browsing your installed Claude Code skills.**
-
-Browse them as a grid, read a skill's rendered `SKILL.md`, and copy its slash command
-(e.g. `/grill-me`) to paste into a cloud session.
-
-[![Latest release](https://img.shields.io/github/v/release/devbyshima/Skelf?label=download&color=da7756)](https://github.com/devbyshima/Skelf/releases/latest)
-[![Platform](https://img.shields.io/badge/macOS-26%2B-black)](#install)
-[![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-orange)](Package.swift)
-[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](LICENSE)
+  <img src="https://img.shields.io/badge/Status-Open%20Source-707070?style=for-the-badge&labelColor=171717" alt="Status: open source" />
+  <img src="https://img.shields.io/badge/Stack-Swift%20%7C%20SwiftUI%20%2B%20AppKit-707070?style=for-the-badge&labelColor=171717" alt="Stack: Swift, SwiftUI and AppKit" />
+  <img src="https://img.shields.io/badge/Platform-macOS%2026%2B-707070?style=for-the-badge&labelColor=171717" alt="Platform: macOS 26 or later" />
 
 </div>
 
+<br>
+
 <p align="center">
-  <img src="docs/skills-grid.png" width="840" alt="Skelf — a grid of skill cards, each backed by a unique public-domain NASA space image, with a name, description and a Copy button">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-light.webp" />
+    <img src="docs/images/home-dark.webp" width="840" alt="Skelf's window: a grid of skills, each a card with a picture of space, its name and a Copy button" />
+  </picture>
 </p>
-
-<table>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/home.png" alt="Skelf home — skills auto-organized into a folder per creator, each with the creator's GitHub avatar, plus a pinned Favorites folder"><br><sub><b>Auto-organized by creator</b> — a folder per owner (with their GitHub avatar), Favorites pinned first.</sub></td>
-    <td width="50%" valign="top"><img src="docs/skill-detail.png" alt="grill-me skill detail — a NASA artwork banner, rendered SKILL.md, an on-device plain-English explanation, and a Copy button for /grill-me"><br><sub><b>Skill detail</b> — rendered <code>SKILL.md</code>, an on-device plain-English explanation, and one-click <b>Copy</b> for the slash command.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/menu-bar.png" alt="Skelf menu-bar popover — favorites shown as cards with copy buttons above a search field"><br><sub><b>Menu-bar popover</b> — favorites &amp; pinned folders as cards, global search, copy with a toast. Toggle from anywhere with <kbd>⌥⌘S</kbd>.</sub></td>
-    <td width="50%" valign="top"><img src="docs/settings.png" alt="Skelf settings — native preferences with General, Appearance, Intelligence and Updates tabs"><br><sub><b>Native settings</b> — Launch at Login, Menu Bar Only, appearance, on-device AI search, and auto-update.</sub></td>
-  </tr>
-</table>
-
-Skelf reads the skills you've installed under your dev directory straight from disk and lays
-them out as a grid of image-backed cards, grouped into a folder per creator. Open any card for
-its full detail, hit **Copy**, and you've got `/<skill>` on the clipboard. It lives in the menu
-bar (toggle from anywhere with **⌥⌘S**) or as a regular window, and updates itself in place.
-
-Built with SwiftUI's `NavigationStack` and Liquid Glass toolbars hosting an AppKit grid and
-detail view — one SwiftPM target, split into focused files under `Sources/Skelf/`.
 
 ## Features
 
-- **Grid of cards** — each skill is a card backed by a unique public-domain **NASA space
-  image** (drawn from a bundled pool, disk-cached), with a generated gradient + icon fallback
-  when offline or covers are off. Cards reflow to any width, scale on hover, and squash on
-  press.
-- **Auto-organized by creator** — skills group into a folder per owner automatically once an
-  owner has two or more installed, with the creator's GitHub avatar on the folder tile. Skills
-  from a creator's plugins and the ones you installed one by one share the same folder.
-  Singletons stay loose, and you can make your own folders (display-only — they never touch
-  Claude's config).
-- **What comes with Claude** — the skills built into Claude Code, and the ones Anthropic adds to
-  the Claude app and claude.ai accounts, sit together in a **Claude** folder.
-- **Favorites** — toggle from a card's ★, a ⋯ menu, or the detail view; a pinned **Favorites**
-  folder gathers them all, from the first one you add.
-- **Delete** — from a card's ⋯ menu or the skill's page: the skill, its copies and links go to the
-  Trash, and its entries leave the installer's records and Claude Code's settings. A plugin's skill
-  takes its plugin with it, after asking. What comes with Claude can't be deleted.
-- **Skill detail** — two columns under a full-bleed artwork banner: a scrollable, GitHub-style
-  rendering of `SKILL.md` and a sticky sidebar (Source / Slash command / Details / Actions).
-  The banner ripples (Metal shader) on open and on click; clicking it bounces the full artwork
-  into the centre of the window.
-- **On-device AI search** — type a task in plain words ("my emails keep landing in spam") and
-  Skelf ranks the skills that fit, plus shows a plain-English summary of each one. Runs entirely
-  on-device via Apple Intelligence, and falls back to substring search when it's unavailable.
-- **Global search** — spans every folder and skill (name, description, category, creator),
-  identical in the window and the menu bar.
-- **Menu-bar popover** — Liquid Glass cards for your Favorites and menu-bar folders; copies
-  `/<skill>` with a toast. Toggle it from anywhere with **⌥⌘S**.
-- **Auto-detect** — an FSEvents watcher keeps the app live as skills are added, removed,
-  enabled, disabled, or edited.
-- **Self-updating** — checks GitHub for a newer release on launch and once a day, verifies the
-  download against the published `SHA256SUMS`, then installs it in place and relaunches.
+- **Every skill, found for you.** Skelf reads Claude's own folders, installed plugins, the skills that come with Claude, and the projects in your code folders. It notices when a skill is added, changed or removed.
+- **Grouped by who made them.** A creator with two or more skills gets a folder. Make your own folders too; they never touch Claude's files.
+- **Copy a command** from a card, a skill's page or the menu bar, and paste it into Claude.
+- **The menu bar.** Favorites and the folders you choose, one click away. <kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> opens it from any app, and you can start typing to search.
+- **Search by what you need.** Write a task in plain words and Apple Intelligence picks the skills that fit, on your Mac. Without it, search matches words.
+- **A page for every skill**, with its `SKILL.md`, who made it, and what it does in plain words.
+- **Delete a skill** you no longer use. Its files go to the Trash, and a plugin's skill takes its plugin with it, after asking.
+- **Updates itself** from GitHub Releases, after checking the download.
+
+## Screenshots
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/skill-light.webp" />
+    <img src="docs/images/skill-dark.webp" width="840" alt="A skill's page: its picture across the top, its SKILL.md, and beside them a plain explanation, its creator and a Copy button" />
+  </picture>
+</p>
+
+| Menu bar | Settings |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/menu-light.webp" /><img src="docs/images/menu-dark.webp" width="346" alt="The menu: four favorite skills, each with a copy button, and a creator's folder" /></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-light.webp" /><img src="docs/images/settings-dark.webp" width="440" alt="Settings, showing how many skills were found and where" /></picture> |
 
 ## Install
 
-> [!IMPORTANT]
-> Skelf requires **macOS 26 (Tahoe) or later** — it adopts Liquid Glass and targets the macOS
-> 26 SDK.
+Skelf needs **macOS 26 (Tahoe) or later**.
 
 1. Download `Skelf.dmg` from the [latest release](https://github.com/devbyshima/Skelf/releases/latest).
-2. Open it and drag **Skelf** onto **Applications**.
+2. Open it and drag Skelf into Applications.
+3. Open Skelf. macOS stops it the first time, as it isn't signed with an Apple Developer ID. Go to **System Settings ▸ Privacy & Security**, scroll down, click **Open Anyway**, then **Open**. You do this once.
 
-> [!NOTE]
-> **First launch:** Skelf isn't yet signed with an Apple Developer ID, so macOS blocks it the
-> first time. Open **System Settings → Privacy & Security**, scroll to the bottom, click
-> **Open Anyway**, then confirm **Open**. You only do this once. (The old right-click → Open
-> shortcut no longer works on macOS 15+.) Launch at Login works best once Skelf is in
-> `/Applications`.
+Skelf then keeps itself up to date. You can turn that off in **Settings ▸ Updates**.
 
-After the first launch, Skelf keeps itself current automatically. Run a check on demand from
-**Check for Updates…** (the app menu or the popover's ⋯), or turn the automatic check off in
-**Settings ▸ Updates**.
+## Build
 
-Prefer to build it yourself? See [Build & run](#build--run).
-
-## Build & run
+You need Xcode 26 or later.
 
 ```bash
-open Package.swift              # open in Xcode and Run, or:
-swift build                     # SwiftPM build
-./build.sh && open Skelf.app    # bundled, ad-hoc-signed Skelf.app (icon + Info.plist)
-./scripts/make-dmg.sh           # a "drag to Applications" Skelf.dmg for sharing
+git clone https://github.com/devbyshima/Skelf.git
+cd Skelf
+./build.sh && open Skelf.app
 ```
 
-> [!NOTE]
-> Building needs **Xcode 26+** for the macOS 26 SDK and SwiftUI's macro plugin. `build.sh`
-> produces the real `.app` and locates that macro plugin for plain `swiftc`; `swift build` and
-> Xcode find it automatically.
+`open Package.swift` opens it in Xcode, `swift build` checks that it compiles, and `./scripts/make-dmg.sh` makes the disk image. How the code fits together is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Settings
 
-Open with **⌘,**, the ⚙ toolbar button, or the popover's ⋯ menu. Native macOS preferences with
-four tabs, persisted to `UserDefaults`:
+Open them with <kbd>⌘</kbd><kbd>,</kbd> or from the menu's ⋯ button.
 
-| Tab | Controls |
-|------|----------|
-| **General** | Launch at Login · Menu Bar Only · Global Shortcut (⌥⌘S) · Play Sounds |
-| **Appearance** | Theme (System / Light / Dark) · Show Art Covers · Refresh Art · Reduce Motion |
-| **Intelligence** | On-Device AI Search |
-| **Updates** | Automatically Check for Updates · Check Now |
+| Pane | What's in it |
+| :-- | :-- |
+| **General** | Launch at Login, Menu Bar Only, Open with ⌥⌘S, Play Sounds, Apple Intelligence |
+| **Skills** | How many skills were found and where, a search of your home folder, and folders of your own to look in |
+| **Appearance** | System, Light or Dark, Space Pictures, Download Pictures Again, Reduce Motion |
+| **Updates** | Check Now, Check Automatically, Include Beta Releases |
 
-The full macOS menu bar is wired up too — **File ▸ New Folder (⌘N)** and **Refresh Skills
-(⌘R)**, Edit, Window, and Help. In **Menu Bar Only** mode, ⌘Q tucks Skelf back into the menu
-bar; **Quit Completely (⌥⌘Q)** always exits and removes the icon.
+With Menu Bar Only on, <kbd>⌘</kbd><kbd>Q</kbd> closes the window and leaves Skelf in the menu bar. **Quit Completely** (<kbd>⌥</kbd><kbd>⌘</kbd><kbd>Q</kbd>) always quits it.
 
-## Where it reads from
+## Where It Looks
 
-Skelf detects skills wherever Claude Code keeps them — no configuration needed. On launch (and
-live, as things change) it scans:
+| Place | What it finds |
+| :-- | :-- |
+| `~/.claude/skills`, `~/.config/claude/skills`, `$CLAUDE_CONFIG_DIR`, `$XDG_CONFIG_HOME/claude` | Your own skills |
+| `.agents/skills` in your home folder, `~/Dev` and projects | Skills installed with `npx skills`, with their source from its lock file |
+| `plugins/` in Claude's config folder | The skills of installed plugins, and whether each plugin is on |
+| `~/Library/Application Support/Claude` | The skills that come with the Claude app. Those built into Claude Code have no files, so Skelf keeps a list of them. |
+| `~/Dev`, `~/Developer`, `~/Projects`, `~/code` and similar | Projects with a `.claude/skills` or `.agents/skills` folder |
 
-| Location | What it finds |
-|----------|---------------|
-| **Installer layout** — `<base>/.agents/skills/<id>/SKILL.md` | name, description, version, body. A symlink in `<base>/.claude/skills/<id>` marks each **enabled** skill; `<base>/skills-lock.json` (or the global `~/.agents/.skill-lock.json`) adds source repo + category. Checked at `~/Dev`, your home folder, and the launched project. |
-| **Claude config dir** — `<config>/skills/` | standalone skills, at every base it can find: `$CLAUDE_CONFIG_DIR`, `~/.claude`, `$XDG_CONFIG_HOME/claude`, `~/.config/claude`. |
-| **Installed plugins** — `<config>/plugins/installed_plugins.json` and `plugins/synced/` | the skills each installed plugin loads, whether it's on (`enabledPlugins`), and its creator, from the plugin's manifest and its marketplace entry. |
-| **Claude's own skills** — `~/Library/Application Support/Claude/…/skills-plugin/` and `<config>/skills/synced/` | the skills Anthropic adds to the Claude app and to claude.ai accounts. The ones built into Claude Code have no files on disk, so Skelf carries a list of them. |
-| **Project skills** — a bounded scan of `~/Dev`, `~/Developer`, `~/Projects`, `~/code`, … | any repo with a `.claude/skills` or `.agents/skills` directory, or both. |
+If one is missing, search the home folder or add a folder in **Settings ▸ Skills**. `SKILLS_DEV_DIR=…` changes the base folder of the installer.
 
-A skill shows as off when you turned it off in Claude Code's settings (`skillOverrides`, or
-`enabledPlugins` for a plugin), or when the installer layout has no `.claude/skills` link for it.
-Override the installer base dir with `SKILLS_DEV_DIR=…`.
+A skill shows as off when Claude Code's settings turn it or its plugin off, or when the installer has no link for it in `.claude/skills`. The same skill in two places shows once.
 
-A skill the installer has no record of gets its creator from what's on your Mac: Xcode's own skills
-are Apple's, a copy of a skill in a repo you've cloned belongs to that repo's owner, and a project's
-skills belong to whoever its licence file names, or else to the project's GitHub owner. The same
-skill in two places shows once.
-
-Avatars and artwork cache under `~/Library/Caches/dev.fulltime.skelf/`; folders, favorites, and
-settings persist in `UserDefaults` (`dev.fulltime.skelf`).
-
-## CLI modes (no GUI)
+## Command Line
 
 ```bash
-./Skelf.app/Contents/MacOS/Skelf --version          # print the version and exit
-./Skelf.app/Contents/MacOS/Skelf --list             # print all skills + state
-./Skelf.app/Contents/MacOS/Skelf --copy <skill-id>  # put /<skill-id> on the clipboard
-open Skelf.app --args --open <skill-id>             # launch into a skill's detail
-open Skelf.app --args --enter <folder>              # launch into a folder
-open Skelf.app --args --popover                     # launch with the popover open
+Skelf.app/Contents/MacOS/Skelf --version          # the version
+Skelf.app/Contents/MacOS/Skelf --list             # every skill, and whether it's on
+Skelf.app/Contents/MacOS/Skelf --copy <skill>     # copies its command
+open Skelf.app --args --open <skill>              # opens its page
+open Skelf.app --args --enter <folder>            # opens a folder
+open Skelf.app --args --popover                   # opens the menu
 ```
 
 ## Privacy
 
-> [!NOTE]
-> Skelf reads your skills from disk and reaches the network over HTTPS only for **NASA imagery**
-> (`images.nasa.gov`), **creator avatars** (`github.com`), and **update checks** (`api.github.com`
-> plus the release download host). It sends only a skill keyword and standard request headers —
-> no account, no analytics, no telemetry. Turn network art off with **Settings ▸ Show Art
-> Covers**, and the update check with **Settings ▸ Automatically Check for Updates**.
+Skelf has no account, no analytics and no telemetry. It reads skills from your disk, and uses the network for three things:
 
-## Project layout
+- **Pictures** from NASA (`images-assets.nasa.gov`). Turn them off with **Space Pictures** in Settings.
+- **Creators' pictures, and a check that a skill's page exists**, from `github.com`.
+- **Updates** from GitHub Releases, each checked against its published checksum before it's installed.
 
-```
-Package.swift               # SwiftPM target (opens in Xcode · swift build)
-Sources/Skelf/
-  ├── *.swift               # the app, split by concern (Skills, Art, Cards, Detail,
-  │                         #   Grid, Markdown, Navigation, MenuBar, Updater, App, …)
-  └── Resources/            # runtime assets: art-map.json · skelf.svg · skelf-menubar.pdf
-Resources/                  # app-packaging assets: Skelf.icns · AppIcon/
-build.sh                    # swiftc → Skelf.app (git-ignored build artifact)
-```
+Apple Intelligence runs on your Mac. Pictures are kept in `~/Library/Caches/dev.fulltime.skelf`, and your folders, favorites and settings in `UserDefaults`.
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the per-file breakdown.
+## Contributing
+
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, where things are and which branch to start from. Report security problems privately, as [SECURITY.md](SECURITY.md) explains.
 
 ## License
 
-Skelf is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE).
-You may use, study and change it for any non-commercial purpose. Selling it, or using it in
-anything that earns money, is not allowed. Versions up to 1.5.3 remain under MIT.
-
-The Skelf name and icon are not covered by the license: a modified version must use its own
-name and icon.
+Skelf is open source under the [GNU General Public License v3.0](LICENSE): use, study, change and share it, and publish the source of any version you pass on under the same license. Versions up to 1.5.3 remain under MIT, and the 1.6.0 betas under AGPL-3.0. The Skelf name and icon are not covered; a modified version needs its own.
 
 ## Credits
 
-Made by **FullTime Studio** ([@devbyshima](https://github.com/devbyshima)). Card art is
-public-domain imagery courtesy of [NASA](https://images.nasa.gov/) — Skelf isn't affiliated with
-or endorsed by NASA.
+- Pictures of space courtesy of [NASA](https://images.nasa.gov) and its partners. Skelf downloads them from NASA's library, and these come with it:
+  - Cosmic Cliffs: NASA, ESA, CSA, STScI
+  - Cat's Eye Nebula: NASA, ESA, Hubble
+  - Andromeda: NASA/JPL-Caltech/UCLA, and NASA/JPL-Caltech (GALEX) on the disk image
+  - Westerhout 5: NASA/JPL-Caltech/Harvard-Smithsonian CfA
+  - Mimas: NASA/JPL/Space Science Institute
+  - Jupiter: NASA/JPL-Caltech/SwRI/MSSS, processed by Thomas Thomopoulos, [CC BY](https://photojournal.jpl.nasa.gov/catalog/PIA25015)
+- The screenshots show [Matt Pocock's skills](https://github.com/mattpocock/skills), under the MIT license
+- [Keyline Icons](https://keylineicons.com), under the MIT license
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk) by Florian Karsten, under the SIL Open Font License 1.1
+
+Skelf is made by Shima. It isn't affiliated with or endorsed by NASA, Anthropic or Apple.

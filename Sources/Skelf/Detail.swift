@@ -8,21 +8,27 @@ import CoreServices
 import ServiceManagement
 import Carbon.HIToolbox
 
+// What stands on the banner is there to be read. A click on it is for the picture behind it.
+private final class ShowGlass: NSGlassEffectView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+private final class ShowLabel: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 final class SkillDetailView: NSView {
     var onCopy: ((Skill) -> Void)?
     private var skill: Skill?
     private var artToken = 0
 
     private let banner = RippleBannerView()
-    private let bannerName = NSTextField(labelWithString: "")
-    private let bannerPillBox = NSView()
-    private let bannerPillLabel = NSTextField(labelWithString: "")
-    private let bannerStatus = NSTextField(labelWithString: "")
+    private var bannerLight = false { didSet { matchTitlebar() } }
+    private let bannerName = ShowLabel(labelWithString: "")
+    private let bannerStatus = ShowLabel(labelWithString: "")
+    private let bannerGlass = ShowGlass()
 
-    private let summaryLabel = NSTextField(wrappingLabelWithString: "")
-    private let aiSummaryBox = NSView()                                   // on-device plain-English summary
-    private let aiSummaryLabel = NSTextField(wrappingLabelWithString: "")
-    private let bodyText = NSTextView()   // SKILL.md body — scrolls internally for big files
+    private let insight = InsightCard()
+    private let bodyText = RagTextView()   // SKILL.md body — scrolls internally for big files
     private let sidebarStack = NSStackView()
     private weak var leftColumn: NSView?   // left content column + sidebar — for the open cascade
     private weak var sideColumn: NSView?
@@ -39,106 +45,48 @@ final class SkillDetailView: NSView {
         banner.translatesAutoresizingMaskIntoConstraints = false
         addSubview(banner)
         banner.toolTip = "Click to view the full image"
+        banner.onPicture = { [weak self] light in
+            self?.bannerLight = light.top
+            self?.matchBanner(light.foot)
+        }
         banner.onClick = { [weak self] in self?.bannerClicked() }   // ripple plays first (in the banner)
-        bannerName.font = .systemFont(ofSize: 28, weight: .bold)   // the page title — clearly largest
-        bannerName.textColor = .white
+        bannerGlass.style = .clear
+        bannerGlass.cornerRadius = 16
+        bannerGlass.translatesAutoresizingMaskIntoConstraints = false
+        banner.addSubview(bannerGlass)
+        bannerName.font = .skelf(24, .bold)
         bannerName.lineBreakMode = .byTruncatingTail
-        bannerName.shadow = legibilityShadow()
-        bannerName.translatesAutoresizingMaskIntoConstraints = false
-        banner.addSubview(bannerName)
-        bannerPillBox.wantsLayer = true
-        bannerPillBox.layer?.cornerRadius = 11
-        bannerPillBox.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.5).cgColor
-        bannerPillBox.translatesAutoresizingMaskIntoConstraints = false
-        bannerPillLabel.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
-        bannerPillLabel.textColor = .white
-        bannerPillLabel.translatesAutoresizingMaskIntoConstraints = false
-        bannerPillBox.addSubview(bannerPillLabel)
-        banner.addSubview(bannerPillBox)
-        bannerStatus.font = .systemFont(ofSize: 12, weight: .semibold)
-        bannerStatus.textColor = NSColor.white.withAlphaComponent(0.9)
-        bannerStatus.translatesAutoresizingMaskIntoConstraints = false
-        banner.addSubview(bannerStatus)
+        // Strong enough to hold the glass open, too weak to keep the window from getting narrower.
+        bannerName.setContentCompressionResistancePriority(.init(490), for: .horizontal)
+        bannerStatus.font = .skelf(15, .medium)
+        bannerStatus.setContentHuggingPriority(.required, for: .horizontal)
+        for label in [bannerName, bannerStatus] {
+            label.translatesAutoresizingMaskIntoConstraints = false
+            banner.addSubview(label)
+        }
 
         let bodyRow = NSView()
         bodyRow.translatesAutoresizingMaskIntoConstraints = false
         addSubview(bodyRow)
 
-        // left: a fixed Summary header above the SKILL.md, which lives in its OWN scrolling
-        // NSTextView — viewport layout keeps a big SKILL.md (e.g. humanizer's 34KB) fast to
-        // open and smooth to scroll (a single giant NSTextField laid the whole thing out up
-        // front, which was the open-lag and scroll-jank).
+        // left: the SKILL.md in a card, in its OWN scrolling NSTextView — viewport layout keeps a big
+        // one (e.g. humanizer's 34KB) fast to open and smooth to scroll (a single giant NSTextField
+        // laid the whole thing out up front, which was the open-lag and scroll-jank).
         let leftBox = NSView()
         leftBox.translatesAutoresizingMaskIntoConstraints = false
         bodyRow.addSubview(leftBox)
         leftColumn = leftBox
 
-        // Summary block (the description), pinned at the top.
-        let summaryHeader = NSTextField(labelWithString: "SUMMARY")
-        summaryHeader.font = .systemFont(ofSize: 11, weight: .semibold)
-        summaryHeader.textColor = .secondaryLabelColor
-        summaryHeader.translatesAutoresizingMaskIntoConstraints = false
-        summaryLabel.font = .systemFont(ofSize: 14.5)
-        summaryLabel.textColor = .labelColor
-        summaryLabel.translatesAutoresizingMaskIntoConstraints = false
-        // An accent-tinted callout under the raw description holding the model's plain-English
-        // take. Hidden until a summary arrives (and stays hidden when AI is unavailable).
-        aiSummaryBox.wantsLayer = true
-        aiSummaryBox.layer?.cornerRadius = 10
-        reactiveBackground(aiSummaryBox) { NSColor.controlAccentColor.withAlphaComponent(0.10) }
-        aiSummaryBox.translatesAutoresizingMaskIntoConstraints = false
-        aiSummaryBox.isHidden = true
-        let aiHdr = NSTextField(labelWithString: "EXPLANATION")
-        aiHdr.font = .systemFont(ofSize: 10, weight: .semibold); aiHdr.textColor = .controlAccentColor
-        aiHdr.translatesAutoresizingMaskIntoConstraints = false
-        aiSummaryLabel.font = .systemFont(ofSize: 13.5)
-        reactiveTextColor(aiSummaryLabel) { NSColor.labelColor.withAlphaComponent(0.95) }
-        aiSummaryLabel.translatesAutoresizingMaskIntoConstraints = false
-        let aiStack = NSStackView(views: [aiHdr, aiSummaryLabel])
-        aiStack.orientation = .vertical; aiStack.alignment = .leading; aiStack.spacing = 5
-        aiStack.translatesAutoresizingMaskIntoConstraints = false
-        aiSummaryBox.addSubview(aiStack)
-        NSLayoutConstraint.activate([
-            aiStack.topAnchor.constraint(equalTo: aiSummaryBox.topAnchor, constant: 11),
-            aiStack.leadingAnchor.constraint(equalTo: aiSummaryBox.leadingAnchor, constant: 13),
-            aiStack.trailingAnchor.constraint(equalTo: aiSummaryBox.trailingAnchor, constant: -13),
-            aiStack.bottomAnchor.constraint(equalTo: aiSummaryBox.bottomAnchor, constant: -11)
-        ])
-
-        let summaryBlock = NSStackView(views: [summaryHeader, summaryLabel, aiSummaryBox])
-        summaryBlock.orientation = .vertical; summaryBlock.alignment = .leading; summaryBlock.spacing = 6
-        summaryBlock.setCustomSpacing(12, after: summaryLabel)
-        summaryBlock.translatesAutoresizingMaskIntoConstraints = false
-        leftBox.addSubview(summaryBlock)
-        aiSummaryBox.widthAnchor.constraint(equalTo: summaryBlock.widthAnchor).isActive = true
-
-        // GitHub-style README card: bordered, file-header bar, then the body in a scroll view.
+        // The SKILL.md in a bordered card, in a scroll view of its own.
         let readmeCard = NSView()
         readmeCard.wantsLayer = true
-        readmeCard.layer?.cornerRadius = 8
+        readmeCard.layer?.cornerRadius = 16
         readmeCard.layer?.borderWidth = 1
-        reactiveBorder(readmeCard) { .separatorColor }
-        reactiveBackground(readmeCard) { .textBackgroundColor }
+        reactiveBorder(readmeCard) { Theme.outline }
+        reactiveBackground(readmeCard) { Theme.page }
         readmeCard.layer?.masksToBounds = true
         readmeCard.translatesAutoresizingMaskIntoConstraints = false
         leftBox.addSubview(readmeCard)
-        let hdr = NSView()
-        hdr.wantsLayer = true
-        reactiveBackground(hdr) { .windowBackgroundColor }
-        hdr.translatesAutoresizingMaskIntoConstraints = false
-        let hdrIcon = NSImageView()
-        hdrIcon.image = NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
-        hdrIcon.contentTintColor = .secondaryLabelColor
-        hdrIcon.translatesAutoresizingMaskIntoConstraints = false
-        let hdrLabel = NSTextField(labelWithString: "SKILL.md")
-        hdrLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
-        hdrLabel.textColor = .labelColor
-        hdrLabel.translatesAutoresizingMaskIntoConstraints = false
-        let hdrDivider = NSBox(); hdrDivider.boxType = .separator
-        hdrDivider.translatesAutoresizingMaskIntoConstraints = false
-        hdr.addSubview(hdrIcon); hdr.addSubview(hdrLabel)
-        readmeCard.addSubview(hdr); readmeCard.addSubview(hdrDivider)
-
         // the rendered SKILL.md, in its own scroll view (NSTextView document = lazy layout)
         let bodyScroll = NSScrollView()
         bodyScroll.translatesAutoresizingMaskIntoConstraints = false
@@ -148,10 +96,11 @@ final class SkillDetailView: NSView {
         bodyScroll.drawsBackground = false
         bodyScroll.borderType = .noBorder
         readmeCard.addSubview(bodyScroll)
+        bodyText.textContainer?.replaceLayoutManager(CodeLayout())
         bodyText.isEditable = false
         bodyText.isSelectable = true
         bodyText.drawsBackground = false
-        bodyText.textContainerInset = NSSize(width: 18, height: 16)
+        bodyText.textContainerInset = NSSize(width: 18, height: 18)
         bodyText.minSize = NSSize(width: 0, height: 0)
         bodyText.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         bodyText.isVerticallyResizable = true
@@ -160,34 +109,17 @@ final class SkillDetailView: NSView {
         bodyText.textContainer?.widthTracksTextView = true
         bodyText.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         bodyText.layoutManager?.allowsNonContiguousLayout = true
-        bodyText.linkTextAttributes = [.foregroundColor: NSColor.linkColor,
+        bodyText.linkTextAttributes = [.foregroundColor: Theme.ink,
                                        .underlineStyle: NSUnderlineStyle.single.rawValue]
         bodyScroll.documentView = bodyText
 
         NSLayoutConstraint.activate([
-            summaryBlock.topAnchor.constraint(equalTo: leftBox.topAnchor, constant: 20),
-            summaryBlock.leadingAnchor.constraint(equalTo: leftBox.leadingAnchor, constant: 24),
-            summaryBlock.trailingAnchor.constraint(equalTo: leftBox.trailingAnchor, constant: -22),
-
-            readmeCard.topAnchor.constraint(equalTo: summaryBlock.bottomAnchor, constant: 16),
+            readmeCard.topAnchor.constraint(equalTo: leftBox.topAnchor, constant: 20),
             readmeCard.leadingAnchor.constraint(equalTo: leftBox.leadingAnchor, constant: 24),
             readmeCard.trailingAnchor.constraint(equalTo: leftBox.trailingAnchor, constant: -22),
             readmeCard.bottomAnchor.constraint(equalTo: leftBox.bottomAnchor, constant: -20),   // fills + resizes with the window
 
-            hdr.topAnchor.constraint(equalTo: readmeCard.topAnchor),
-            hdr.leadingAnchor.constraint(equalTo: readmeCard.leadingAnchor),
-            hdr.trailingAnchor.constraint(equalTo: readmeCard.trailingAnchor),
-            hdr.heightAnchor.constraint(equalToConstant: 42),
-            hdrIcon.leadingAnchor.constraint(equalTo: hdr.leadingAnchor, constant: 16),
-            hdrIcon.centerYAnchor.constraint(equalTo: hdr.centerYAnchor),
-            hdrIcon.widthAnchor.constraint(equalToConstant: 15),
-            hdrLabel.leadingAnchor.constraint(equalTo: hdrIcon.trailingAnchor, constant: 8),
-            hdrLabel.centerYAnchor.constraint(equalTo: hdr.centerYAnchor),
-            hdrDivider.topAnchor.constraint(equalTo: hdr.bottomAnchor),
-            hdrDivider.leadingAnchor.constraint(equalTo: readmeCard.leadingAnchor),
-            hdrDivider.trailingAnchor.constraint(equalTo: readmeCard.trailingAnchor),
-
-            bodyScroll.topAnchor.constraint(equalTo: hdrDivider.bottomAnchor),
+            bodyScroll.topAnchor.constraint(equalTo: readmeCard.topAnchor),
             bodyScroll.leadingAnchor.constraint(equalTo: readmeCard.leadingAnchor),
             bodyScroll.trailingAnchor.constraint(equalTo: readmeCard.trailingAnchor),
             bodyScroll.bottomAnchor.constraint(equalTo: readmeCard.bottomAnchor)
@@ -217,18 +149,16 @@ final class SkillDetailView: NSView {
             banner.topAnchor.constraint(equalTo: topAnchor),   // fill to the very top
             banner.leadingAnchor.constraint(equalTo: leadingAnchor),
             banner.trailingAnchor.constraint(equalTo: trailingAnchor),
-            banner.heightAnchor.constraint(equalToConstant: 230),
-            bannerName.leadingAnchor.constraint(equalTo: banner.leadingAnchor, constant: 24),
-            bannerName.bottomAnchor.constraint(equalTo: banner.bottomAnchor, constant: -18),
-            bannerName.trailingAnchor.constraint(lessThanOrEqualTo: bannerPillBox.leadingAnchor, constant: -10),
-            bannerPillBox.trailingAnchor.constraint(equalTo: banner.trailingAnchor, constant: -24),
-            bannerPillBox.centerYAnchor.constraint(equalTo: bannerName.centerYAnchor),
-            bannerPillBox.heightAnchor.constraint(equalToConstant: 24),
-            bannerPillLabel.leadingAnchor.constraint(equalTo: bannerPillBox.leadingAnchor, constant: 10),
-            bannerPillLabel.trailingAnchor.constraint(equalTo: bannerPillBox.trailingAnchor, constant: -10),
-            bannerPillLabel.centerYAnchor.constraint(equalTo: bannerPillBox.centerYAnchor),
-            bannerStatus.leadingAnchor.constraint(equalTo: banner.leadingAnchor, constant: 24),
-            bannerStatus.bottomAnchor.constraint(equalTo: bannerName.topAnchor, constant: -4),
+            bannerHeight,
+            bannerGlass.leadingAnchor.constraint(equalTo: banner.leadingAnchor, constant: Self.margin),   // over the cards' edge
+            bannerGlass.bottomAnchor.constraint(equalTo: banner.bottomAnchor, constant: -22),
+            bannerGlass.trailingAnchor.constraint(lessThanOrEqualTo: banner.trailingAnchor, constant: -Self.margin),
+            bannerName.leadingAnchor.constraint(equalTo: bannerGlass.leadingAnchor, constant: 16),
+            bannerName.topAnchor.constraint(equalTo: bannerGlass.topAnchor, constant: 10),
+            bannerName.bottomAnchor.constraint(equalTo: bannerGlass.bottomAnchor, constant: -10),
+            statusLeading,
+            bannerStatus.firstBaselineAnchor.constraint(equalTo: bannerName.firstBaselineAnchor),
+            bannerStatus.trailingAnchor.constraint(equalTo: bannerGlass.trailingAnchor, constant: -16),
 
             bodyRow.topAnchor.constraint(equalTo: banner.bottomAnchor),
             bodyRow.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -240,7 +170,7 @@ final class SkillDetailView: NSView {
             leftBox.bottomAnchor.constraint(equalTo: bodyRow.bottomAnchor),
             leftBox.trailingAnchor.constraint(equalTo: sidebarScroll.leadingAnchor),
 
-            sidebarScroll.topAnchor.constraint(equalTo: bodyRow.topAnchor),
+            sidebarScroll.topAnchor.constraint(equalTo: readmeCard.topAnchor),   // level with the SKILL.md
             sidebarScroll.bottomAnchor.constraint(equalTo: bodyRow.bottomAnchor),
             sidebarScroll.trailingAnchor.constraint(equalTo: bodyRow.trailingAnchor),
             sidebarScroll.widthAnchor.constraint(equalToConstant: 300),
@@ -248,11 +178,19 @@ final class SkillDetailView: NSView {
             sideDoc.leadingAnchor.constraint(equalTo: sideClip.leadingAnchor),
             sideDoc.trailingAnchor.constraint(equalTo: sideClip.trailingAnchor),
             sideDoc.widthAnchor.constraint(equalTo: sideClip.widthAnchor),
-            sidebarStack.topAnchor.constraint(equalTo: sideDoc.topAnchor, constant: 20),
+            sidebarStack.topAnchor.constraint(equalTo: sideDoc.topAnchor),
             sidebarStack.leadingAnchor.constraint(equalTo: sideDoc.leadingAnchor, constant: 4),
             sidebarStack.trailingAnchor.constraint(equalTo: sideDoc.trailingAnchor, constant: -20),
             sidebarStack.bottomAnchor.constraint(lessThanOrEqualTo: sideDoc.bottomAnchor, constant: -24)
         ])
+    }
+
+    /// A third of a low window, so there is room left to read in. It follows the page's height by
+    /// hand: as a constraint between the two, the window would shrink to what fits the banner.
+    private lazy var bannerHeight = banner.heightAnchor.constraint(equalToConstant: 230)
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        bannerHeight.constant = min(230, (size.height * 0.33).rounded())
     }
 
     // CALayer colors are fixed CGColors that don't follow appearance changes, and
@@ -261,13 +199,33 @@ final class SkillDetailView: NSView {
     private var dynamicColorUpdates: [() -> Void] = []
     private func reactiveBackground(_ view: NSView, _ provider: @escaping () -> NSColor) {
         view.wantsLayer = true
-        let apply: () -> Void = { [weak view] in view?.layer?.backgroundColor = provider().cgColor }
+        let apply: () -> Void = { [weak view, weak self] in
+            (self?.effectiveAppearance ?? NSApp.effectiveAppearance).performAsCurrentDrawingAppearance {
+                view?.layer?.backgroundColor = provider().cgColor
+            }
+        }
         apply(); dynamicColorUpdates.append(apply)
     }
     private func reactiveBorder(_ view: NSView, _ provider: @escaping () -> NSColor) {
-        let apply: () -> Void = { [weak view] in view?.layer?.borderColor = provider().cgColor }
+        let apply: () -> Void = { [weak view, weak self] in
+            (self?.effectiveAppearance ?? NSApp.effectiveAppearance).performAsCurrentDrawingAppearance {
+                view?.layer?.borderColor = provider().cgColor
+            }
+        }
         apply(); dynamicColorUpdates.append(apply)
     }
+    private static let margin: CGFloat = 24
+    private lazy var statusLeading = bannerStatus.leadingAnchor.constraint(equalTo: bannerName.trailingAnchor)
+    /// White words, or dark ones over a picture that's light there. The glass itself stays clear, and
+    /// takes its colors from what's behind it.
+    private func matchBanner(_ light: Bool) {
+        bannerGlass.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        for (label, alpha) in [(bannerName, 1), (bannerStatus, 0.8)] {
+            label.textColor = GlassPane.ink(light).withAlphaComponent(alpha)
+            label.shadow = light ? nil : legibilityShadow()
+        }
+    }
+
     private func reactiveTextColor(_ field: NSTextField, _ provider: @escaping () -> NSColor) {
         let apply: () -> Void = { [weak field] in field?.textColor = provider() }
         apply(); dynamicColorUpdates.append(apply)
@@ -277,63 +235,81 @@ final class SkillDetailView: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance { dynamicColorUpdates.forEach { $0() } }
     }
 
-    private func card(_ title: String?, _ content: NSView) -> NSView {
+    private func card(_ content: NSView) -> NSView {
         let c = NSView()
         c.wantsLayer = true
-        c.layer?.cornerRadius = 12; c.layer?.borderWidth = 1
-        reactiveBorder(c) { .separatorColor }
-        reactiveBackground(c) { .controlBackgroundColor }
+        c.layer?.cornerRadius = 16; c.layer?.borderWidth = 1
+        reactiveBorder(c) { Theme.outline }
+        reactiveBackground(c) { Theme.page }
         c.translatesAutoresizingMaskIntoConstraints = false
-        let stack = NSStackView()
-        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        if let title = title {
-            let h = NSTextField(labelWithString: title.uppercased())
-            h.font = skelfFont(.caption2, .semibold); h.textColor = .secondaryLabelColor
-            stack.addArrangedSubview(h)
-        }
         content.translatesAutoresizingMaskIntoConstraints = false
-        stack.addArrangedSubview(content)
-        content.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        c.addSubview(stack)
+        c.addSubview(content)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: c.topAnchor, constant: 14),
-            stack.bottomAnchor.constraint(equalTo: c.bottomAnchor, constant: -14),
-            stack.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: 14),
-            stack.trailingAnchor.constraint(equalTo: c.trailingAnchor, constant: -14)
+            content.topAnchor.constraint(equalTo: c.topAnchor, constant: 14),
+            content.bottomAnchor.constraint(equalTo: c.bottomAnchor, constant: -14),
+            content.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: 14),
+            content.trailingAnchor.constraint(equalTo: c.trailingAnchor, constant: -14)
         ])
         return c
     }
 
     private func metaRow(_ key: String, _ value: String) -> NSView {
-        let k = NSTextField(labelWithString: key.uppercased())
-        k.font = skelfFont(.caption2, .semibold); k.textColor = .tertiaryLabelColor
-        k.translatesAutoresizingMaskIntoConstraints = false
-        k.widthAnchor.constraint(equalToConstant: 78).isActive = true
+        let k = NSTextField(labelWithString: key)
+        k.font = .skelf(13); k.textColor = Theme.quiet
+        k.setContentCompressionResistancePriority(.required, for: .horizontal)
         let v = NSTextField(labelWithString: value)
-        v.font = skelfFont(.callout); v.textColor = .labelColor
+        v.font = .skelf(13); v.textColor = Theme.ink; v.alignment = .right
         v.lineBreakMode = .byTruncatingMiddle; v.isSelectable = true
-        v.translatesAutoresizingMaskIntoConstraints = false
+        v.allowsExpansionToolTips = true
+        v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        v.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let row = NSStackView(views: [k, v])
-        row.orientation = .horizontal; row.alignment = .firstBaseline; row.spacing = 8
+        row.orientation = .horizontal; row.alignment = .firstBaseline; row.spacing = 12
+        row.distribution = .fill
+        k.setContentHuggingPriority(.required, for: .horizontal)
         row.translatesAutoresizingMaskIntoConstraints = false
         return row
     }
 
-    private func sidebarButton(_ title: String, _ symbol: String, _ action: Selector, prominent: Bool = false) -> NSButton {
-        // Same tactile feel as the cards' Copy button: hover pop, snappy press, spring-back on
-        // release. centerScale scales around the centre so the rounded bezel doesn't drift.
+    /// A button across the width of a card in the sidebar. Its layer fills it, not a bezel: a bezel
+    /// loses its color when the window isn't in front, and the words on the main one go with it.
+    private func sidebarButton(_ title: String, _ icon: Icon, _ action: Selector, main: Bool = false) -> NSButton {
         let b = AnimatedButton(frame: .zero)
-        b.title = " " + title
+        name(b, title, icon, main: main)
         b.target = self
         b.action = action
-        b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
         b.imagePosition = .imageLeading
-        b.bezelStyle = .rounded
-        b.controlSize = .large
+        b.imageHugsTitle = true
+        b.contentTintColor = main ? Theme.onFill : Theme.ink
+        b.isBordered = false
+        b.layer?.cornerRadius = 16
+        b.layer?.cornerCurve = .continuous
         b.translatesAutoresizingMaskIntoConstraints = false
-        if prominent { b.keyEquivalent = "\r" }
+        b.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        reactiveBackground(b) { main ? Theme.fill : Theme.raised }
+        if main { b.keyEquivalent = "\r" }
         return b
+    }
+
+    /// The window's buttons are light or dark glass after the banner under them, whatever the app's
+    /// look is, and go back to the app's look when the page is left.
+    private func matchTitlebar() {
+        titlebar(window)?.appearance = NSAppearance(named: bannerLight ? .aqua : .darkAqua)
+    }
+    private func titlebar(_ window: NSWindow?) -> NSView? { window?.standardWindowButton(.closeButton)?.superview?.superview }
+    override func viewWillMove(toWindow next: NSWindow?) {
+        super.viewWillMove(toWindow: next)
+        if next == nil { titlebar(window)?.appearance = nil }
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { matchTitlebar() }
+    }
+
+    private func name(_ b: NSButton, _ title: String, _ icon: Icon, main: Bool) {
+        b.image = icon.image(12.5)
+        b.attributedTitle = NSAttributedString(string: " " + title, attributes: [
+            .foregroundColor: main ? Theme.onFill : Theme.ink, .font: NSFont.skelf(13, main ? .semibold : .medium)])
     }
 
     func configure(_ skill: Skill, isFavorite: Bool) {
@@ -344,10 +320,10 @@ final class SkillDetailView: NSView {
         let token = artToken
         // The header banner wears the skill's own art (same as its card); the Source
         // sidebar below keeps the creator avatar.
-        if let img = ArtStore.shared.cached(skill.id) { banner.setAvatar(img) } else {
+        if let img = ArtStore.shared.whole(skill.id) { banner.setAvatar(img) } else {
             banner.setThemedFallback(skill)
-            ArtStore.shared.fetch(skill) { [weak self] img in
-                guard let self = self, self.artToken == token, let img = img else { return }
+            ArtStore.shared.fetch(skill) { [weak self] _ in
+                guard let self = self, self.artToken == token, let img = ArtStore.shared.whole(skill.id) else { return }
                 self.banner.setAvatar(img)
             }
         }
@@ -356,43 +332,43 @@ final class SkillDetailView: NSView {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in self?.banner.ripple() }
         }
         bannerName.stringValue = skill.name
-        bannerPillLabel.stringValue = skill.initiator
-        bannerStatus.stringValue = skill.enabled ? "● Enabled" : "○ Installed · off"
-        bannerStatus.textColor = skill.enabled ? NSColor.systemGreen : NSColor.white.withAlphaComponent(0.8)
+        bannerStatus.stringValue = skill.enabled ? "" : "Off"            // on is how skills are, so it goes unsaid
+        statusLeading.constant = skill.enabled ? 0 : 10
 
-        // left column: Summary + the GitHub-style SKILL.md card. The body NSTextView lays out
+        // left column: the GitHub-style SKILL.md. The body NSTextView lays out
         // lazily (viewport), so a cached render shows instantly; otherwise read+render OFF the
         // main thread (the navigation push stays smooth) and swap it in, caching for re-opens.
-        summaryLabel.stringValue = skill.description.isEmpty ? "No description in SKILL.md." : skill.description
         let sid = skill.id
 
-        // On-device plain-English summary (Foundation Models) — additive, async, cached in
-        // SkillFinder. Hidden when AI is unavailable or generation fails; the raw description
-        // above always stands on its own.
-        aiSummaryBox.isHidden = true
-        if SkillFinder.shared.isAvailable {
+        // Apple Intelligence's plain words on it (Foundation Models), made once and kept in
+        // SkillFinder. No card without them.
+        if let known = SkillFinder.shared.knownSummary(for: skill) {
+            insight.say(Self.composedExplanation(known), quick: true)
+        } else if SkillFinder.shared.isAvailable, !skill.description.isEmpty {
+            if isNewSkill { insight.wait() }
             Task { @MainActor [weak self] in
-                guard let summary = await SkillFinder.shared.summary(for: skill) else { return }
-                guard let self = self, self.skill?.id == sid else { return }   // still showing this skill
-                self.aiSummaryLabel.stringValue = Self.composedExplanation(summary)
-                self.aiSummaryBox.isHidden = false
+                let summary = await SkillFinder.shared.summary(for: skill)
+                guard let self, self.skill?.id == sid else { return }   // still showing this skill
+                if let summary { self.insight.say(Self.composedExplanation(summary), quick: false) } else { self.insight.leave() }
             }
+        } else {
+            insight.isHidden = true
         }
         if let cached = Self.mdCache[sid] {
             setBody(cached)
         } else {
             setBody(NSAttributedString(string: "Loading…",
-                attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.tertiaryLabelColor]))
+                attributes: [.font: NSFont.skelf(13), .foregroundColor: Theme.muted]))
             let mdPath = skill.skillMDPath
             let noBody = skill.isOnDisk ? "This skill's SKILL.md has no content beyond its frontmatter."
-                : "This skill is built into Claude Code, which keeps its instructions inside the app. There is no SKILL.md to show."
+                : (skill.description.withoutDashes + "\n\nIt's built into Claude Code, which has no SKILL.md to show.").trimmingCharacters(in: .newlines)
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let raw = (try? String(contentsOfFile: mdPath, encoding: .utf8)) ?? ""
                 let body = splitFrontmatter(raw)
-                let bodyTrim = body.trimmingCharacters(in: .whitespacesAndNewlines)
+                let bodyTrim = withoutTitle(body.trimmingCharacters(in: .whitespacesAndNewlines))
                 let attr = bodyTrim.isEmpty
                     ? NSAttributedString(string: noBody,
-                                         attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor])
+                                         attributes: [.font: NSFont.skelf(13), .foregroundColor: Theme.quiet])
                     : renderGitHubMarkdown(bodyTrim)
                 DispatchQueue.main.async {
                     Self.mdCache[sid] = attr
@@ -428,7 +404,7 @@ final class SkillDetailView: NSView {
 
     private static var mdCache: [String: NSAttributedString] = [:]
     private func setBody(_ attr: NSAttributedString) {
-        bodyText.textStorage?.setAttributedString(attr)
+        bodyText.show(attr)
         bodyText.scroll(NSPoint(x: 0, y: 0))   // reset scroll to top for the new skill
     }
 
@@ -442,7 +418,7 @@ final class SkillDetailView: NSView {
     }
     private func openPainting() {
         guard let skill = skill else { return }
-        let img = ArtStore.shared.cached(skill.id) ?? Self.fallbackImage(skill)
+        let img = ArtStore.shared.whole(skill.id) ?? Self.fallbackImage(skill)
         // Fixed footprint: the image's LONGEST side is `maxSide`, ratio preserved (capped to screen).
         let aspect = img.size.width > 0 ? img.size.height / img.size.width : 0.66
         let vf = (self.window?.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -500,8 +476,7 @@ final class SkillDetailView: NSView {
         paintingPanel = panel
     }
 
-    // "<what it does> — best for <use case>." — one flowing sentence rather than a tacked-on
-    // "When you need to…" clause.
+    // "<what it does>. Best for <use case>."
     private static func composedExplanation(_ s: SkillFinder.SkillSummary) -> String {
         var what = s.whatItDoes.trimmingCharacters(in: .whitespacesAndNewlines)
         while what.hasSuffix(".") { what.removeLast() }
@@ -509,7 +484,9 @@ final class SkillDetailView: NSView {
         while when.hasSuffix(".") { when.removeLast() }
         if when.lowercased().hasPrefix("when ") { when.removeFirst(5) }   // model may still lead with "When"
         if let f = when.first { when = f.lowercased() + when.dropFirst() }
-        return when.isEmpty ? what + "." : "\(what) — best for \(when)."
+        // It may also answer in half a sentence, and "Best for you need a plan" isn't one.
+        let clause = ["you ", "you're ", "your ", "someone ", "it "].contains { when.hasPrefix($0) }
+        return (when.isEmpty ? what + "." : "\(what). Best \(clause ? "when" : "for") \(when).").withoutDashes.withQuotes
     }
 
     // A themed gradient stand-in when a skill's space image hasn't been cached yet.
@@ -525,13 +502,14 @@ final class SkillDetailView: NSView {
     }
 
     private func rebuildSidebar(_ skill: Skill, isFavorite: Bool, token: Int) {
-        sidebarStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        sidebarStack.arrangedSubviews.forEach { if $0 !== insight { $0.removeFromSuperview() } }
+        if insight.superview == nil { addCard(insight) }
         let creatorName = skill.creator?.name ?? "Local"
 
         // Source card (avatar + repo + View on GitHub)
         let avatar = SkillArtView(); avatar.translatesAutoresizingMaskIntoConstraints = false
-        avatar.layer?.cornerRadius = 8; avatar.showScrim = false
-        avatar.setGradient(creatorName)
+        avatar.layer?.cornerRadius = 8
+        avatar.setProfile(skill.creator?.name)
         if let creator = skill.creator?.login {
             if let img = AvatarStore.shared.cached(creator) { avatar.setAvatar(img) } else { AvatarStore.shared.fetch(creator) { [weak self] img in
                 guard let self = self, self.artToken == token, let img = img else { return }
@@ -539,54 +517,53 @@ final class SkillDetailView: NSView {
         }
         avatar.widthAnchor.constraint(equalToConstant: 36).isActive = true
         avatar.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        let cName = NSTextField(labelWithString: creatorName); cName.font = skelfFont(.callout, .semibold)
-        let repo = NSTextField(labelWithString: skill.source); repo.font = skelfFont(.caption1)
-        repo.textColor = .secondaryLabelColor; repo.lineBreakMode = .byTruncatingMiddle
-        let nameCol = NSStackView(views: [cName, repo])
-        nameCol.orientation = .vertical; nameCol.alignment = .leading; nameCol.spacing = 1
-        let idRow = NSStackView(views: [avatar, nameCol])
+        let cName = NSTextField(labelWithString: creatorName); cName.font = .skelf(14, .semibold)
+        cName.lineBreakMode = .byTruncatingTail; cName.textColor = Theme.ink
+        cName.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // The creator's picture and name open their page on GitHub.
+        let idRow = PersonRow(views: [avatar, cName])
         idRow.orientation = .horizontal; idRow.alignment = .centerY; idRow.spacing = 10
         idRow.translatesAutoresizingMaskIntoConstraints = false
-        let ghBtn = sidebarButton("View Skill on GitHub", "arrow.up.right.square", #selector(githubTapped))
-        ghBtn.isEnabled = skill.skillGithubURL != nil
-        let crBtn = sidebarButton("Creator's GitHub", "person.crop.circle", #selector(creatorTapped))
-        crBtn.isEnabled = skill.creatorGithubURL != nil
-        let srcStack = NSStackView(views: [idRow, ghBtn, crBtn])
-        srcStack.orientation = .vertical; srcStack.alignment = .leading; srcStack.spacing = 8
+        if let page = skill.creatorGithubURL {
+            idRow.open = { NSWorkspace.shared.open(page) }
+            idRow.toolTip = "Open \(creatorName) on GitHub"
+        }
+        let ghBtn = sidebarButton("View on GitHub", .external, #selector(githubTapped))
+        let srcStack = NSStackView(views: skill.skillGithubURL == nil ? [idRow] : [idRow, ghBtn])
+        srcStack.orientation = .vertical; srcStack.alignment = .leading; srcStack.spacing = 12
         srcStack.translatesAutoresizingMaskIntoConstraints = false
-        addCard(card("Source", srcStack))
+        addCard(card(srcStack))
         idRow.widthAnchor.constraint(equalTo: srcStack.widthAnchor).isActive = true
-        for b in [ghBtn, crBtn] { b.widthAnchor.constraint(equalTo: srcStack.widthAnchor).isActive = true }
+        if ghBtn.superview != nil { ghBtn.widthAnchor.constraint(equalTo: srcStack.widthAnchor).isActive = true }
 
         // Slash command card: the command as a monospace caption, then a Copy button (so the
         // command — the whole point — is never truncated inside the button).
         let slug = NSTextField(labelWithString: skill.initiator)
         slug.font = .monospacedSystemFont(ofSize: 12.5, weight: .medium)
-        slug.textColor = .labelColor
+        slug.textColor = Theme.ink
         slug.lineBreakMode = .byTruncatingMiddle
         slug.translatesAutoresizingMaskIntoConstraints = false
-        let copyBtn = sidebarButton("Copy command", "doc.on.clipboard", #selector(copySlashTapped), prominent: true)
+        let copyBtn = sidebarButton("Copy", .copy, #selector(copySlashTapped), main: true)
         copyCmdButtonRef = copyBtn
         let cmdStack = NSStackView(views: [slug, copyBtn])
         cmdStack.orientation = .vertical; cmdStack.alignment = .leading; cmdStack.spacing = 9
         cmdStack.translatesAutoresizingMaskIntoConstraints = false
-        addCard(card("Slash command", cmdStack))
+        addCard(card(cmdStack))
         slug.widthAnchor.constraint(equalTo: cmdStack.widthAnchor).isActive = true
         copyBtn.widthAnchor.constraint(equalTo: cmdStack.widthAnchor).isActive = true
 
-        // Details
-        let meta = NSStackView()
-        meta.orientation = .vertical; meta.alignment = .leading; meta.spacing = 7
-        meta.translatesAutoresizingMaskIntoConstraints = false
-        meta.addArrangedSubview(metaRow("Status", skill.enabled ? "Enabled" : "Installed · off"))
-        if let plugin = skill.plugin { meta.addArrangedSubview(metaRow("Plugin", plugin)) }
-        if skill.isOnDisk {
-            meta.addArrangedSubview(metaRow("Version", skill.version ?? "unversioned"))
-            meta.addArrangedSubview(metaRow("Category", skill.category))
-            meta.addArrangedSubview(metaRow("Files", "\(skill.fileCount)"))
-            meta.addArrangedSubview(metaRow("Installed", skill.installedAt))
-        }
-        addCard(card("Details", meta))
+        // What is known about it, a row each. What isn't known gets no row.
+        var facts: [(String, String)] = []
+        if let plugin = skill.plugin { facts.append(("Plugin", plugin)) }
+        if let version = skill.version { facts.append(("Version", version)) }
+        if skill.category != "uncategorized" { facts.append(("Category", skill.category.capitalized)) }
+        if let day = skill.installedAt { facts.append(("Installed", day)) }
+        guard !facts.isEmpty else { return }
+        let rows = facts.map { metaRow($0.0, $0.1) }
+        let meta = NSStackView(views: rows)
+        meta.orientation = .vertical; meta.alignment = .leading; meta.spacing = 10
+        addCard(card(meta))
+        for row in rows { row.widthAnchor.constraint(equalTo: meta.widthAnchor).isActive = true }
     }
 
     private weak var copyCmdButtonRef: NSButton?
@@ -602,25 +579,33 @@ final class SkillDetailView: NSView {
         onCopy?(s)
         flashCopied()
     }
-    // Briefly confirm the copy on the "Copy command" button, then settle back (mirrors the card's Copy).
+    // Briefly confirm the copy on the Copy button, then settle back (mirrors the card's Copy).
     private func flashCopied() {
         guard let b = copyCmdButtonRef else { return }
-        b.title = " Copied ✓"
+        name(b, "Copied", .done, main: true)
         copyRevertToken += 1
         let tok = copyRevertToken
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self, weak b] in
             guard let self = self, self.copyRevertToken == tok else { return }
-            b?.title = " Copy command"
+            if let b = b { self.name(b, "Copy", .copy, main: true) }
         }
     }
     @objc private func githubTapped() {
         guard let url = skill?.skillGithubURL else { return }
         NSWorkspace.shared.open(url)
     }
-    @objc private func creatorTapped() {
-        guard let url = skill?.creatorGithubURL else { return }
-        NSWorkspace.shared.open(url)
+}
+
+/// A picture and a name that open a page when clicked.
+private final class PersonRow: NSStackView {
+    var open: (() -> Void)? { didSet { setAccessibilityRole(open == nil ? .group : .button); setAccessibilityElement(open != nil); setAccessibilityLabel(toolTip) } }
+    override var toolTip: String? { didSet { setAccessibilityLabel(toolTip) } }
+    override func hitTest(_ point: NSPoint) -> NSView? { open == nil ? super.hitTest(point) : frame.contains(point) ? self : nil }
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { open?() }
     }
+    override func accessibilityPerformPress() -> Bool { open?(); return open != nil }
+    override func resetCursorRects() { if open != nil { addCursorRect(bounds, cursor: .pointingHand) } }
 }
 
 // MARK: - Window content (AppKit grid hosted inside a SwiftUI Liquid Glass nav)

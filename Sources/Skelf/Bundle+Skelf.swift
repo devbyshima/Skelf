@@ -1,4 +1,4 @@
-// The bundle that holds Skelf's runtime resources (art-map.json, skelf-menubar.pdf).
+// The bundle that holds Skelf's runtime resources (art-map.json, iso.js, Icons, skelf-menubar.pdf).
 
 import Foundation
 

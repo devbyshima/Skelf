@@ -40,7 +40,40 @@ production. `## [Unreleased]` is what's on the branch but not yet tagged. See
   plugin's skill, Skelf offers to uninstall the plugin; one that's also installed elsewhere, for
   another project say, stays there, and the question says so. What comes with Claude can't be deleted.
 
+- **A first look around.** New users get five short steps: what Skelf is, the skills it found, how to
+  copy one, the menu bar, and a few settings. Help ▸ Welcome to Skelf shows it to everyone else.
+
+- **Find a missing skill.** Settings ▸ Skills counts the skills by where they were found, searches
+  your home folder for more, and takes folders of your own to look in.
+
 ### Changed
+
+- **Black and white.** Skelf is now drawn in black, white and the greys between them, in light and dark,
+  with new two-tone icons, its own typeface and a new app icon. The pictures keep their colors.
+
+- **The home page** has Skelf's mark and name on top and search as an icon that opens into a field.
+  The bar goes away while you scroll down. Settings and New Folder are in the menus (⌘, and ⌘N).
+
+- **Cards** are glass over their picture. Favorites is a star cut out of one of them, and a creator's
+  photo fills their card. The cards move with the window while you resize it, without stutter.
+
+- **Sharper pictures.** Every picture is large enough for its place, and the framed, blurry and labelled
+  ones are gone. Some skills get another picture. They download again once.
+
+- **A skill's page** is its `SKILL.md`, with its name on clear glass over the picture and Apple
+  Intelligence's explanation first beside it. Code is set in panes and lists line up.
+
+- **The menu** opens straight under the menu bar, without an arrow. Search is an icon that opens into a
+  field, by a click, ⌘F or just typing.
+
+- **Empty pages** show a small moving picture of Skelf itself, with one line of text.
+
+- **Settings** are laid out in a sidebar: General, Skills, Appearance and Updates. Intelligence moved into
+  General.
+
+- **The update window** is smaller and shows one thing at a time.
+
+- **The disk image** has a new look.
 
 - The **Favorites** folder appears once you favorite a skill, instead of sitting there empty.
 
@@ -50,14 +83,18 @@ production. `## [Unreleased]` is what's on the branch but not yet tagged. See
   recognizes skills installed from a website, exported by Xcode, copied from a repo you have cloned,
   or kept in a project, which go under the project's GitHub owner or the name in the skill's licence.
 
-- Re-licensed from MIT to the **PolyForm Noncommercial License 1.0.0**. Skelf stays free to
-  install, use, and change for any non-commercial purpose, but it can't be sold or used in anything
-  that earns money. (Anything already published under MIT remains under MIT.)
+- **Skelf is open source** under the **GNU General Public License v3.0**: use, study, change and share it,
+  and publish the source of any version you pass on. The Skelf name and icon are not covered. Versions up
+  to 1.5.3 remain under MIT, and the 1.6.0 betas under AGPL-3.0.
 
 ### Fixed
 
 - Skills that sit straight in a folder's `.claude/skills` were missed when that folder also used the
   `npx skills` installer (`.agents/skills`). Both are read now.
+
+- Quotes in a skill's text were all closing ones, and links to code showed their backticks.
+
+- A picture stayed too small for its card when the window was resized with the pointer over it.
 
 - The same skill no longer shows twice when you have it both in a plugin and as a copy in a project.
 

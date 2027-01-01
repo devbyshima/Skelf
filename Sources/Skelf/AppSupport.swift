@@ -27,10 +27,10 @@ enum Palette {
         let letters = parts.prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
         return letters.isEmpty ? String(name.prefix(1)).uppercased() : letters
     }
+    /// Two greys, lighter for some names than for others, so neighbors without a picture differ.
     static func gradientColors(_ name: String) -> [CGColor] {
-        let h = hue(name)
-        return [NSColor(hue: h, saturation: 0.60, brightness: 0.96, alpha: 1).cgColor,
-                NSColor(hue: fmod(h + 0.09, 1.0), saturation: 0.72, brightness: 0.76, alpha: 1).cgColor]
+        let shade = 0.34 + hue(name) * 0.26
+        return [NSColor(white: shade * 0.45, alpha: 1).cgColor, NSColor(white: shade, alpha: 1).cgColor]
     }
 }
 
@@ -90,7 +90,7 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .system: return "Follow System"
+        case .system: return "System"
         case .light: return "Light"
         case .dark: return "Dark"
         }
@@ -240,3 +240,9 @@ final class AppSettings {
 // it stays unfiled. Confirmed URLs persist (UserDefaults); 404s/errors stay in memory so
 // a renamed path or flaky network can re-resolve on a future launch. Checks are capped at
 // a few concurrent requests so a large library doesn't hammer GitHub.
+
+/// "2 folders, 5 skills", for VoiceOver.
+func whatIsInside(skills: Int, folders: Int) -> String {
+    let skills = "\(skills) skill\(skills == 1 ? "" : "s")"
+    return folders == 0 ? skills : "\(folders) folder\(folders == 1 ? "" : "s"), " + skills
+}
